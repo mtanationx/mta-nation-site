@@ -18,8 +18,8 @@ var T1=Date.parse("2026-11-23T00:00:00+02:00"), T2=Date.parse("2026-12-01T00:00:
 var ph=now<T1?1:(now<T2?2:3); window.MTA_PH=ph;
 window.MTA_PCT=ph===1?(v?50:30):ph===2?(v?25:15):0;
 window.MTA_END=ph===1?T1:null;
-window.MTA_BN=ph===1?(v?"banner-bf":"banner-bf30"):ph===2?(v?"banner-bf25":"banner-bf15"):"";
-if(!MTA_BN)document.write('<style>#heroLink{display:none}</style>');
+window.MTA_BN=ph===1?(v?"banner-bf":"banner-bf30"):ph===2?(v?"banner-bf25":"banner-bf15"):"banner-main";
+if(ph===3)document.write('<style>#heroLink .hero-in .vh{position:static!important;width:auto;height:auto;clip:auto;margin:0;overflow:visible;white-space:normal}#heroLink:after{display:block;background:linear-gradient(180deg,rgba(0,0,0,0) 55%,rgba(0,0,0,.6) 100%)}#heroLink .hero-in{z-index:2;padding-bottom:34px}#heroLink h1{text-transform:uppercase}</style>');
 if(MTA_BN)document.write('<link rel="preload" as="image" type="image/webp" imagesrcset="img/'+MTA_BN+'-720.webp 720w, img/'+MTA_BN+'-1036.webp 1036w" imagesizes="(min-width:760px) 540px, 100vw" fetchpriority="high">');})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -408,10 +408,11 @@ if(MTA_BN)document.write('<link rel="preload" as="image" type="image/webp" image
   <span class="tfade r" id="tfr"><button type="button" aria-label="Mais categorias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></span>
 </nav>
 
-<div class="hero hero-img" id="heroLink" role="link" tabindex="0" aria-label="Black Friday — 50% desconto. Ver coleção">
-  <script>if(MTA_BN)document.write('<picture><source type="image/webp" srcset="img/'+MTA_BN+'-720.webp 720w, img/'+MTA_BN+'-1036.webp 1036w" sizes="(min-width:760px) 540px, 100vw"><img class="hfg" src="img/'+MTA_BN+'-1036.jpg" srcset="img/'+MTA_BN+'-720.jpg 720w, img/'+MTA_BN+'-1036.jpg 1036w" sizes="(min-width:760px) 540px, 100vw" alt="Black Friday — '+(MTA_VIP?50:30)+'% de desconto em tudo" fetchpriority="high" width="1036" height="1518"></picture>')</script><noscript><picture><source type="image/webp" srcset="img/banner-bf30-720.webp 720w, img/banner-bf30-1036.webp 1036w" sizes="(min-width:760px) 540px, 100vw"><img class="hfg" src="img/banner-bf30-1036.jpg" srcset="img/banner-bf30-720.jpg 720w, img/banner-bf30-1036.jpg 1036w" sizes="(min-width:760px) 540px, 100vw" alt="Black Friday — 30% de desconto em tudo" fetchpriority="high" width="1036" height="1518"></picture></noscript>
+<div class="hero hero-img" id="heroLink" role="link" tabindex="0" aria-label="MTA Nation — ver coleção">
+  <script>if(MTA_BN)document.write('<picture><source type="image/webp" srcset="img/'+MTA_BN+'-720.webp 720w, img/'+MTA_BN+'-1036.webp 1036w" sizes="(min-width:760px) 540px, 100vw"><img class="hfg" src="img/'+MTA_BN+'-1036.jpg" srcset="img/'+MTA_BN+'-720.jpg 720w, img/'+MTA_BN+'-1036.jpg 1036w" sizes="(min-width:760px) 540px, 100vw" alt="'+(MTA_PH===3?"Anel Signet Onyx dourado e pulseira — MTA Nation":"Black Friday — "+(MTA_VIP?50:30)+"% de desconto em tudo")+'" fetchpriority="high" width="1036" height="1518"></picture>')</script><noscript><picture><source type="image/webp" srcset="img/banner-main-720.webp 720w, img/banner-main-1036.webp 1036w" sizes="(min-width:760px) 540px, 100vw"><img class="hfg" src="img/banner-main-1036.jpg" srcset="img/banner-main-720.jpg 720w, img/banner-main-1036.jpg 1036w" sizes="(min-width:760px) 540px, 100vw" alt="MTA Nation" fetchpriority="high" width="1036" height="1518"></picture></noscript>
   <div class="hero-in">
-    <h1 class="vh">MTA Nation · Catálogo 2026</h1>
+    <script>if(MTA_PH===3)document.write('<span class="kick vh">Catálogo 2026</span>')</script>
+    <h1 class="vh">MTA Nation<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"> · Catálogo 2026</span></h1>
     <a class="cta vh" href="#main" id="cta">Ver coleção</a>
   </div>
 </div>

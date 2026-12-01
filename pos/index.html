@@ -350,7 +350,7 @@ async function checkout(){
     $("#go",m).onclick=async e=>{ keep(); const pc=phv(); if(!pc.ok){ toast("Corrige o número de telefone"); $("#cp",m).focus(); return; } e.target.disabled=true; e.target.textContent="A guardar…";
       try{ const items=S.cart.map(i=>({...i})); const extra=f.src.startsWith("c")&&/^c\d+$/.test(f.src)?{campaign_id:+f.src.slice(1),source:""}:{campaign_id:null,source:f.src}; const r=await api("/sales",{method:"POST",body:{...f,...extra,items,discount:disc}});
         items.forEach(i=>{const k=`${i.product_id}|${i.cor}|${i.size}`; if(S.stock[k]!=null) S.stock[k]=Math.max(0,S.stock[k]-i.qty);});
-        S.cart=[]; S.vip=false; S.disc=0; saveCart(); done(m,{...f,items,number:r.number,id:r.id,ts:Date.now(),sub,discount:disc,review:r.review});
+        S.cart=[]; S.vip=false; S.disc=0; saveCart(); done(m,{...f,items,number:r.number,receipt:r.receipt,id:r.id,ts:Date.now(),sub,discount:disc,review:r.review});
       }catch(err){ toast(err.message); e.target.disabled=false; e.target.textContent="Confirmar venda"; } };
   };
   m.onclick=e=>{if(e.target===m)m.remove();};
@@ -358,11 +358,11 @@ async function checkout(){
 }
 function receipt(s){
   const lines=s.items.map(i=>`• ${i.qty>1?i.qty+"x ":""}${itemLabel(i)} — ${fmt(i.unit_price*i.qty)}`);
-  return `*MTA Nation* — Recibo nº ${s.number} (${dmy(S.today)} ${hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
+  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(S.today)} ${hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
 }
 function done(m,s){
   const ph=waNum(s.phone);
-  m.innerHTML=`<div class="mbox ok"><div class="big">✅</div><h2>Venda nº ${s.number} registada</h2><p class="muted">${fmt(s.sub+(s.delivery||0))} · ${esc(s.payment)}</p>
+  m.innerHTML=`<div class="mbox ok"><div class="big">✅</div><h2>Venda nº ${s.receipt||s.number} registada</h2><p class="muted">${fmt(s.sub+(s.delivery||0))} · ${esc(s.payment)}</p>
     <a class="btn grn" style="display:block;text-decoration:none;margin:14px 0 8px" target="_blank" href="https://wa.me/${ph}?text=${encodeURIComponent(receipt(s))}">${ph?"Enviar recibo por WhatsApp":"Partilhar recibo por WhatsApp"}</a>
     <button class="btn sec" style="width:100%" id="nv">Nova venda</button></div>`;
   $("#nv",m).onclick=()=>{m.remove(); render();};
@@ -374,7 +374,7 @@ async function vFecho(v){
   v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Fecho do dia</h2>
     <div class="row"><input type="date" class="f" id="dd" value="${S.day}" max="${S.today}" style="width:auto"><button class="btn sec" id="sh">Partilhar</button></div></div><div id="fb"><p class="empty">A carregar…</p></div></div>`;
   $("#dd").onchange=e=>{S.day=e.target.value;vFecho(v);};
-  let d,cx=null; try{ [d,cx]=await Promise.all([api("/sales?day="+S.day),api("/cash").catch(()=>null)]); }catch(e){ $("#fb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
+  let d,cx=null,cl=null; try{ [d,cx,cl]=await Promise.all([api("/sales?day="+S.day),api("/cash").catch(()=>null),api("/close?day="+S.day).catch(()=>null)]); }catch(e){ $("#fb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
   const ok=d.sales.filter(s=>!s.void);
   const discT=ok.reduce((a,s)=>a+(s.discount||0),0), discN=ok.filter(s=>s.discount).length;
   const prod=ok.reduce((a,s)=>a+s.subtotal,0), del=ok.reduce((a,s)=>a+s.delivery,0), exp=d.expenses.reduce((a,e)=>a+e.amount,0);
@@ -383,7 +383,13 @@ async function vFecho(v){
   const cash=byPay["Cash"]||0;
   const byCh={}; ok.forEach(s=>byCh[s.channel]=(byCh[s.channel]||0)+s.subtotal);
   S.fecho={d,prod,del,exp,byPay,bySeller,cash,byCh};
-  $("#fb").innerHTML=`<div class="kpis" style="margin-top:12px">
+  const C=cl&&cl.close, canClose=S.day===S.today||admin;
+  const closeCard=C?`<div class="card" style="margin-top:12px;background:#e6f4ea;border-color:#b7dfc3"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b style="color:var(--grn)">🔒 Dia fechado</b> <span class="small">por ${esc(C.by_name||"—")} às ${hm(C.ts)}</span>
+      <div class="small" style="margin-top:4px">Contado ${fmt(C.counted)} · Esperado ${fmt(C.expected)} · <b style="color:${C.diff===0?"var(--grn)":"var(--red)"}">${C.diff===0?"sem diferença":(C.diff>0?"sobra ":"falta ")+fmt(Math.abs(C.diff))}</b>${C.notes?` · “${esc(C.notes)}”`:""}</div>
+      ${cl.after?`<div class="small" style="color:#8a6d00;margin-top:4px">⚠️ ${cl.after} ${cl.after===1?"venda feita":"vendas feitas"} depois do fecho — fecha de novo.</div>`:""}</div>
+      <div class="row">${cl.after&&canClose?`<button class="btn" id="clgo">Fechar de novo</button>`:""}${admin?`<button class="btn sec" id="clre">Reabrir</button>`:""}</div></div></div>`
+    :canClose?`<div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>O dia ainda não foi fechado</b><div class="small muted">No fim do dia, conta o dinheiro da gaveta e fecha.</div></div><button class="btn" id="clgo">🔒 Fechar o dia</button></div>`:"";
+  $("#fb").innerHTML=closeCard+`<div class="kpis" style="margin-top:12px">
       <div class="kpi"><small>Vendas (produtos)</small><b>${fmt(prod)}</b><div class="small muted">${ok.length} vendas</div></div>
       <div class="kpi"><small>Transporte</small><b>${fmt(del)}</b></div>
       <div class="kpi"><small>Descontos dados</small><b>${fmt(discT)}</b><div class="small muted">${discN} ${discN===1?"venda":"vendas"}</div></div>
@@ -398,7 +404,7 @@ async function vFecho(v){
       <div class="row" style="flex-wrap:wrap">${Object.entries(byCh).map(([k,val])=>`<span class="chip">${esc(k)}: ${fmt(val)}</span>`).join("")||`<span class="muted small">—</span>`}</div></div>
     <div class="sec-h"><h3 class="mont">VENDAS</h3></div>
     <div class="card" style="overflow-x:auto"><table class="t"><tr><th>Nº</th><th>Hora</th><th>Artigos</th><th>Valor</th><th>Transp.</th><th>Pagamento</th><th>Local</th><th>Vendedor</th><th>Cliente</th>${admin?"<th></th>":""}</tr>
-      ${d.sales.map((s,k)=>`<tr class="${s.void?"void":""}"><td>${k+1}</td><td>${hm(s.ts)}</td><td>${s.items.map(i=>esc((i.qty>1?i.qty+"x ":"")+itemLabel(i))).join("<br>")}</td><td class="fmt">${fmt(s.subtotal)}${s.discount?`<div class="small" style="color:var(--red)">desc. −${fmt(s.discount)}</div>`:""}</td><td class="fmt">${s.delivery?fmt(s.delivery):"—"}</td><td><span class="tag">${esc(s.payment)}</span></td><td>${esc(s.channel)}</td><td>${esc(s.seller)}</td><td class="small">${esc(s.customer||"")}${s.phone?`<br>${esc(s.phone)}`:""}${s.notes?`<br><i>${esc(s.notes)}</i>`:""}${s.void?`<br><b>ANULADA</b> ${esc(s.void_reason||"")}`:""}</td>${admin?`<td>${s.void?(S.user.role==="admin"?`<button class="chip" data-hdel="${s.id}">Apagar</button>`:""):`<button class="chip" data-void="${s.id}">Anular</button>`}</td>`:""}</tr>`).join("")||`<tr><td colspan="10" class="muted">Ainda não há vendas neste dia.</td></tr>`}</table></div>
+      ${d.sales.map((s,k)=>`<tr class="${s.void?"void":""}"><td>${k+1}${s.receipt?`<div class="small muted">rec. ${s.receipt}</div>`:""}</td><td>${hm(s.ts)}</td><td>${s.items.map(i=>esc((i.qty>1?i.qty+"x ":"")+itemLabel(i))).join("<br>")}</td><td class="fmt">${fmt(s.subtotal)}${s.discount?`<div class="small" style="color:var(--red)">desc. −${fmt(s.discount)}</div>`:""}</td><td class="fmt">${s.delivery?fmt(s.delivery):"—"}</td><td><span class="tag">${esc(s.payment)}</span></td><td>${esc(s.channel)}</td><td>${esc(s.seller)}</td><td class="small">${esc(s.customer||"")}${s.phone?`<br>${esc(s.phone)}`:""}${s.notes?`<br><i>${esc(s.notes)}</i>`:""}${s.void?`<br><b>ANULADA</b> ${esc(s.void_reason||"")}`:""}</td>${admin?`<td>${s.void?(S.user.role==="admin"?`<button class="chip" data-hdel="${s.id}">Apagar</button>`:""):`<button class="chip" data-void="${s.id}">Anular</button>`}</td>`:""}</tr>`).join("")||`<tr><td colspan="10" class="muted">Ainda não há vendas neste dia.</td></tr>`}</table></div>
     <div class="sec-h"><h3 class="mont">DESPESAS</h3></div>
     <div class="card"><table class="t">${d.expenses.map(e=>`<tr><td>${esc(e.type)}</td><td class="fmt">${fmt(e.amount)}</td><td class="small muted">${esc(e.notes||"")} · ${esc(e.by_name||"")}</td>${admin?`<td><button class="chip" data-del="${e.id}">Apagar</button></td>`:""}</tr>`).join("")||`<tr><td class="muted">Sem despesas.</td></tr>`}</table>
       ${S.day===S.today||admin?`<div class="row" style="margin-top:10px;flex-wrap:wrap"><select class="f" id="et" style="flex:1;min-width:140px">${EXP_TYPES.map(t=>`<option>${t}</option>`).join("")}</select><input class="f" id="ea" inputmode="numeric" placeholder="Valor MT" style="flex:1;min-width:100px"><input class="f" id="en" placeholder="Nota (opcional)" style="flex:2;min-width:140px"><label class="row small" style="gap:6px"><input type="checkbox" id="ec" checked> Pago com o cash da loja</label><button class="btn" id="eb">Adicionar</button></div>`:""}</div>`;
@@ -406,8 +412,42 @@ async function vFecho(v){
   $$("[data-hdel]").forEach(b=>b.onclick=async()=>{ if(!confirmBox("Apagar esta venda anulada de vez? Desaparece do fecho e dos relatórios.")) return; try{ await api(`/sales/${b.dataset.hdel}`,{method:"DELETE"}); toast("Venda apagada"); vFecho(v);}catch(e){toast(e.message);} });
   $$("[data-del]").forEach(b=>b.onclick=async()=>{ if(!confirmBox("Apagar esta despesa?")) return; try{ await api(`/expenses/${b.dataset.del}`,{method:"DELETE"}); vFecho(v);}catch(e){toast(e.message);} });
   const eb=$("#eb"); if(eb) eb.onclick=async()=>{ try{ await api("/expenses",{method:"POST",body:{day:S.day,type:$("#et").value,amount:+$("#ea").value.replace(/\D/g,""),notes:$("#en").value,paid_cash:$("#ec").checked?1:0}}); toast("Despesa registada"); vFecho(v);}catch(e){toast(e.message);} };
+  const clgo=$("#clgo"); if(clgo) clgo.onclick=()=>closeModal(S.day,ok,discT,()=>vFecho(v));
+  const clre=$("#clre"); if(clre) clre.onclick=async()=>{ if(!confirmBox("Reabrir este dia? As vendedoras voltam a poder registar despesas. (A diferença contada já ficou registada na Caixa.)")) return; try{ await api("/close/"+S.day,{method:"DELETE"}); toast("Dia reaberto"); vFecho(v);}catch(e){toast(e.message);} };
   $("#sh").onclick=()=>{ const F=S.fecho; const t=`*Fecho MTA Nation — ${dmy(S.day)}*\n\nVendas (produtos): ${fmt(F.prod)} (${ok.length} vendas)\nTransporte: ${fmt(F.del)}\nTotal geral: ${fmt(F.prod+F.del)}\nDescontos dados: ${fmt(discT)}\nDespesas: ${fmt(F.exp)}\nCash recebido hoje: ${fmt(F.cash)}\n${cx?`Cash na loja agora: ${fmt(cx.balance)}\n`:""}\n*Pagamentos*\n${Object.entries(F.byPay).map(([k,val])=>`${k}: ${fmt(val)}`).join("\n")}\n\n*Comissões*\n${Object.entries(F.bySeller).filter(([n,b])=>b.pct).map(([n,b])=>`${n}: ${fmt(b.total*b.pct/100)}`).join("\n")||"—"}`;
     window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank"); };
+}
+
+
+const DENOM=[1000,500,200,100,50,20,10,5,2,1];
+async function closeModal(day,ok,discT,after){
+  let c; try{ c=await api("/close?day="+day); }catch(e){ toast(e.message); return; }
+  const exp=c.balance; const F=S.fecho; const cnt={};
+  const m=document.createElement("div"); m.className="mod";
+  m.innerHTML=`<div class="mbox" style="max-width:520px"><div class="row" style="justify-content:space-between"><h2>🔒 Fechar o dia · ${dmy(day)}</h2><button class="qbtn" data-x>✕</button></div>
+    <p class="small muted">Conta o dinheiro que está na gaveta e escreve quantas notas e moedas há de cada valor.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:8px">${DENOM.map(d=>`<label class="row" style="gap:8px;align-items:center"><span style="width:62px;font-weight:600">${d>=20?"💵":"🪙"} ${d}</span><span class="muted">×</span><input class="f" data-den="${d}" inputmode="numeric" placeholder="0" style="width:70px;padding:8px"><span class="small muted" data-sub="${d}" style="min-width:64px;text-align:right"></span></label>`).join("")}</div>
+    <div class="kpis" style="margin-top:14px"><div class="kpi" style="border-color:var(--ink)"><small>Contado</small><b id="cl_c">0 MT</b></div>${exp!=null?`<div class="kpi"><small>Devia estar na gaveta</small><b>${fmt(exp)}</b></div><div class="kpi" id="cl_dk"><small>Diferença</small><b id="cl_d">—</b></div>`:""}</div>
+    <label class="l">Notas (opcional)</label><input class="f" id="cl_n" placeholder="ex: troco dado a mais, cliente pagou depois…">
+    <p class="small muted" style="margin-top:10px">Depois de fechar: o saldo da Caixa passa a ser o valor contado, a diferença fica registada com o teu nome, e só a gerência pode alterar este dia.</p>
+    <button class="btn grn" id="cl_go" style="width:100%;margin-top:10px">Fechar o dia e enviar por WhatsApp</button></div>`;
+  document.body.appendChild(m);
+  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  const tot=()=>DENOM.reduce((a,d)=>a+d*(cnt[d]||0),0);
+  const upd=()=>{ const t=tot(); $("#cl_c",m).textContent=fmt(t); DENOM.forEach(d=>$(`[data-sub="${d}"]`,m).textContent=cnt[d]?fmt(d*cnt[d]):"");
+    if(exp!=null){ const df=t-exp; $("#cl_d",m).textContent=df===0?"✓ certo":(df>0?"+ ":"− ")+fmt(Math.abs(df)); $("#cl_d",m).style.color=df===0?"var(--grn)":"var(--red)"; } };
+  $$("[data-den]",m).forEach(i=>i.oninput=()=>{ cnt[i.dataset.den]=Math.max(0,parseInt(i.value.replace(/\D/g,""))||0); upd(); });
+  upd();
+  $("#cl_go",m).onclick=async()=>{ const t=tot();
+    if(!t&&!confirmBox("A gaveta está vazia (0 MT)? Fechar mesmo assim?")) return;
+    if(exp!=null&&t!==exp&&!confirmBox(`Há uma diferença de ${fmt(Math.abs(t-exp))} (${t>exp?"sobra":"falta"}). Confirmas a contagem?`)) return;
+    try{ const r=await api("/close",{method:"POST",body:{day,breakdown:cnt,notes:$("#cl_n",m).value.trim()}});
+      m.remove(); toast("Dia fechado");
+      const pays=Object.entries(F.byPay).map(([k,v])=>`  ${k}: ${fmt(v)}`).join("\n")||"  —";
+      const det=DENOM.filter(d=>cnt[d]).map(d=>`${cnt[d]}×${d}`).join(" · ");
+      const t2=`*🔒 Fecho MTA Nation — ${dmy(day)}*\nFechado por ${S.user.name} às ${hm(Date.now())}\n\nVendas: ${fmt(F.prod)} (${ok.length} vendas)\nTransporte: ${fmt(F.del)}\nTotal: ${fmt(F.prod+F.del)}\nDescontos: ${fmt(discT)}\nDespesas: ${fmt(F.exp)}\n\n*Por pagamento*\n${pays}\n\n*Gaveta*\nContado: ${fmt(r.counted)}${det?` (${det})`:""}\nEsperado: ${fmt(r.expected)}\nDiferença: ${r.diff===0?"0 ✅":(r.diff>0?"+":"−")+fmt(Math.abs(r.diff))+" ⚠️"}${$("#cl_n",m).value.trim()?`\nNota: ${$("#cl_n",m).value.trim()}`:""}`;
+      window.open("https://wa.me/?text="+encodeURIComponent(t2),"_blank"); after();
+    }catch(e){toast(e.message);} };
 }
 
 /* ----- caixa ----- */

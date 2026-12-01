@@ -57,3 +57,17 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - O botão "📩 Pedir avaliação" lista as vendas dos últimos 60 dias (`/reviews/requests`) e abre o WhatsApp do cliente com o link.
 - Link geral `/avaliar/` (sem código): avaliação só do serviço (estrelas, comentário, foto opcional, nome, cidade). Sem escolha de peças; a gerência junta às peças na aprovação.
 - Em qualquer avaliação pendente, a gerência pode juntar peças com o seletor "+ Juntar a uma peça…" (útil para avaliações gerais de clientes antigos).
+
+## Fechar o dia (01/12)
+- Tabela `day_close` (uma linha por dia). Em Fecho, o botão "🔒 Fechar o dia" abre a contagem por notas e moedas (1000…1).
+- Esperado = saldo da caixa (o mesmo cálculo de `/cash`). Se houver diferença, cria um `cash_moves` do tipo 'ajuste' ("diferença no fecho de …"), para o saldo ficar igual ao contado.
+- Quem pode fechar:
+  - qualquer vendedora pode fechar o dia de hoje;
+  - dias anteriores, voltar a fechar ou reabrir (`DELETE /close/:day`) é só para a gerência;
+  - a vendedora pode voltar a fechar se houver vendas depois do fecho.
+- Num dia fechado, a vendedora não pode lançar despesas. Anular vendas e apagar despesas já era só para a gerência.
+- O fecho envia por WhatsApp um resumo com a contagem e a diferença.
+
+## Nº de recibo contínuo
+- `settings.receipt_offset` é definido na 1.ª venda depois da mudança, para essa venda ter o nº 224. A partir daí, recibo = `sale.id + offset`.
+- Aparece no recibo de WhatsApp, no ecrã "Venda nº" e na coluna Nº do Fecho ("rec. N").

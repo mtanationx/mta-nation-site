@@ -30,6 +30,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id TEXT, name TEXT, city TEXT, rating INTEGER NOT NULL, text TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'pending', featured INTEGER NOT NULL DEFAULT 0, sale_id INTEGER, day TEXT, created INTEGER, ip TEXT, by_user INTEGER)`,
   `CREATE INDEX IF NOT EXISTS reviews_prod ON reviews(product_id,status)`,
   `CREATE TABLE IF NOT EXISTS review_photos(review_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS day_close(day TEXT PRIMARY KEY, ts INTEGER, user_id INTEGER, expected INTEGER, counted INTEGER, diff INTEGER, breakdown TEXT, notes TEXT, sales_n INTEGER, sales_total INTEGER)`,
   `CREATE TABLE IF NOT EXISTS deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Entrega', sale_id INTEGER, customer TEXT, phone TEXT, address TEXT, lat REAL, lng REAL, km REAL, km_total REAL, fee INTEGER, status TEXT NOT NULL DEFAULT 'Pendente', delivered_at INTEGER, notes TEXT, user_id INTEGER, ts INTEGER)`,
   `CREATE INDEX IF NOT EXISTS deliveries_day ON deliveries(day)`,
   `CREATE TABLE IF NOT EXISTS cash_moves(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT, type TEXT NOT NULL, amount INTEGER NOT NULL, counted INTEGER, expected INTEGER, user_id INTEGER, notes TEXT)`,
@@ -302,11 +303,16 @@ export async function onRequest(ctx) {
         .bind(day, "Entrega", saleId, (body.customer || "").slice(0, 80), (body.phone || "").slice(0, 30), String(q.address || "").slice(0, 300), +q.lat || null, +q.lng || null, km, km ? Math.round(km * 20) / 10 : null, Math.round(+body.delivery || 0), "", user.id, Date.now()).run();
     }
     const n = await db.prepare(`SELECT COUNT(*) AS n FROM sales WHERE day=? AND id<=?`).bind(day, saleId).first();
-    return json({ ok: true, id: saleId, number: n.n, review: `s=${saleId}&k=${reviewToken}` });
+    // Nº de recibo contínuo: a 1.ª venda com esta regra recebe o nº 224
+    await db.prepare(`INSERT INTO settings(k,v) VALUES('receipt_offset',?) ON CONFLICT(k) DO NOTHING`).bind(String(224 - saleId)).run();
+    const off = +(await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first()).v;
+    return json({ ok: true, id: saleId, number: n.n, receipt: saleId + off, review: `s=${saleId}&k=${reviewToken}` });
   }
   if (path === "/sales" && m === "GET") {
     const day = url.searchParams.get("day") || today();
     const sales = await saleDetail(db, "s.day=?", [day]);
+    const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
+    if (ro) sales.forEach(x => { if (x.id + +ro.v >= 224) x.receipt = x.id + +ro.v; });
     const expenses = (await db.prepare(`SELECT e.*, u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.day=? ORDER BY e.id`).bind(day).all()).results;
     return json({ day, sales, expenses });
   }
@@ -332,11 +338,57 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
 
+
+  // Fecho do dia (contagem da gaveta)
+  const cashBalance = async () => {
+    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t FROM sales WHERE void=0 AND payment='Cash'`).first();
+    const exp = await db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE paid_cash=1`).first();
+    const mv = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) t FROM cash_moves`).first();
+    return inn.t - exp.t + mv.t;
+  };
+  if (path === "/close" && m === "GET") {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") || "") ? url.searchParams.get("day") : today();
+    const c = await db.prepare(`SELECT c.*, u.name by_name FROM day_close c LEFT JOIN users u ON u.id=c.user_id WHERE c.day=?`).bind(day).first();
+    let after = 0;
+    if (c) after = (await db.prepare(`SELECT COUNT(*) n FROM sales WHERE day=? AND void=0 AND ts>?`).bind(day, c.ts).first()).n;
+    return json({ close: c || null, after, balance: day === today() ? await cashBalance() : null });
+  }
+  if (path === "/close" && m === "POST") {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
+    if (day > today()) return err("Não se pode fechar um dia futuro");
+    if (day !== today() && !mgr) return err("Só a gerência pode fechar dias anteriores", 403);
+    const prev = await db.prepare(`SELECT * FROM day_close WHERE day=?`).bind(day).first();
+    if (prev && !mgr) {
+      const after = (await db.prepare(`SELECT COUNT(*) n FROM sales WHERE day=? AND void=0 AND ts>?`).bind(day, prev.ts).first()).n;
+      if (!after) return err("Este dia já está fechado", 403);
+    }
+    const DEN = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+    const bd = {}; let counted = 0;
+    for (const d of DEN) { const n = Math.max(0, Math.floor(+((body.breakdown || {})[d]) || 0)); if (n) { bd[d] = n; counted += n * d; } }
+    if (body.counted != null && body.counted !== "" && !Object.keys(bd).length) counted = Math.round(+body.counted) || 0;
+    const expected = await cashBalance();
+    const diff = counted - expected;
+    const tot = await db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(subtotal+delivery),0) t FROM sales WHERE day=? AND void=0`).bind(day).first();
+    const ts = Date.now();
+    await db.prepare(`INSERT INTO day_close(day,ts,user_id,expected,counted,diff,breakdown,notes,sales_n,sales_total) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET ts=excluded.ts,user_id=excluded.user_id,expected=excluded.expected,counted=excluded.counted,diff=excluded.diff,breakdown=excluded.breakdown,notes=excluded.notes,sales_n=excluded.sales_n,sales_total=excluded.sales_total`)
+      .bind(day, ts, user.id, expected, counted, diff, JSON.stringify(bd), String(body.notes || "").slice(0, 300), tot.n, tot.t).run();
+    // O saldo da caixa passa a ser o que foi contado; a diferença fica registada no fecho
+    if (diff) await db.prepare(`INSERT INTO cash_moves(ts,day,type,amount,user_id,notes) VALUES(?,?,?,?,?,?)`).bind(ts, today(), "ajuste", diff, user.id, `diferença no fecho de ${day.split("-").reverse().join("/")}`).run();
+    return json({ ok: true, expected, counted, diff });
+  }
+  const clM = path.match(/^\/close\/(\d{4}-\d{2}-\d{2})$/);
+  if (clM && m === "DELETE") {
+    if (!mgr) return err("Só a gerência pode reabrir o dia", 403);
+    await db.prepare(`DELETE FROM day_close WHERE day=?`).bind(clM[1]).run();
+    return json({ ok: true });
+  }
+
   // Despesas
   if (path === "/expenses" && m === "POST") {
     const amount = Math.round(+body.amount || 0);
     if (!(amount > 0)) return err("Valor inválido");
     const day = mgr && /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
+    if (!mgr && await db.prepare(`SELECT 1 FROM day_close WHERE day=?`).bind(day).first()) return err("Este dia já foi fechado. Pede à gerência para reabrir.", 403);
     await db.prepare(`INSERT INTO expenses(day,type,amount,notes,user_id,ts,paid_cash) VALUES(?,?,?,?,?,?,?)`).bind(day, (body.type || "Outros").slice(0, 60), amount, (body.notes || "").slice(0, 200), user.id, Date.now(), body.paid_cash === 0 ? 0 : 1).run();
     return json({ ok: true });
   }

@@ -286,7 +286,7 @@ export async function onRequest(ctx) {
   }
   if (path === "/boot" && m === "GET") {
     const stock = (await db.prepare(`SELECT product_id,cor,size,qty FROM stock`).all()).results;
-    const users = (await db.prepare(`SELECT id,name,role,commission,active,ot_rate FROM users ORDER BY id`).all()).results;
+    const users = (await db.prepare(`SELECT id,name,role,commission,active,ot_rate, (pin_hash LIKE 'hist-%') hist FROM users ORDER BY id`).all()).results;
     const settings = Object.fromEntries((await db.prepare(`SELECT k,v FROM settings`).all()).results.map(r => [r.k, r.v]));
     return json({ user, stock, users, settings, today: today() });
   }

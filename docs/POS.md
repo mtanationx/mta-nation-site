@@ -86,3 +86,4 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - Mais vendidos: os itens do histórico (texto livre) são partidos por '+' e normalizados (`histParts`/`histKey`: quantidades, tamanhos, erros de escrita; pingente/medalha passam a colar), e o valor é repartido pelas peças. As vendas do POS juntam-se pelo nome com o prefixo da categoria (via `env.ASSETS` /pos/products.json).
 - Logística: campo ZAR (`logistics.zar`). O MZN é calculado a `settings.zar_rate` (3,5 por defeito), e o admin muda o câmbio USD/ZAR no botão 'Câmbio' do separador.
 - Logística: `supplier` (nome) + `supplier_url` (link clicável ↗). Os links escritos no campo do nome são movidos automaticamente para o link, e o nome passa a ser derivado do domínio.
+- Equipa: os utilizadores criados pela importação (`pin_hash LIKE 'hist-%'`, campo `hist`) ficam escondidos, com a ligação 'Mostrar'. As vendas deles continuam no Relatório.

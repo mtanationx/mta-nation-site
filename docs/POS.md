@@ -71,3 +71,7 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 ## Nº de recibo contínuo
 - `settings.receipt_offset` é definido na 1.ª venda depois da mudança, para essa venda ter o nº 224. A partir daí, recibo = `sale.id + offset`.
 - Aparece no recibo de WhatsApp, no ecrã "Venda nº" e na coluna Nº do Fecho ("rec. N").
+
+## Comissões (01/12)
+- Percentagem por vendedor: `users.commission` se for maior que 0; caso contrário, 3% (`COMM_DEFAULT`) para o papel seller e 0% para gerente/admin.
+- Aparece no Relatório (Por vendedor, com o total de comissões) e no Fecho. O Relatório tem também os atalhos Hoje / Esta semana / Este mês / Mês passado.

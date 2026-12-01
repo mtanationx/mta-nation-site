@@ -379,7 +379,7 @@ async function vFecho(v){
   const discT=ok.reduce((a,s)=>a+(s.discount||0),0), discN=ok.filter(s=>s.discount).length;
   const prod=ok.reduce((a,s)=>a+s.subtotal,0), del=ok.reduce((a,s)=>a+s.delivery,0), exp=d.expenses.reduce((a,e)=>a+e.amount,0);
   const byPay={}; ok.forEach(s=>byPay[s.payment]=(byPay[s.payment]||0)+s.subtotal+s.delivery);
-  const bySeller={}; ok.forEach(s=>{const u=S.users.find(x=>x.id===s.user_id)||{name:s.seller,commission:0}; const b=bySeller[u.name]=bySeller[u.name]||{n:0,total:0,pct:u.commission||0}; b.n++; b.total+=s.subtotal;});
+  const bySeller={}; ok.forEach(s=>{const u=S.users.find(x=>x.id===s.user_id)||{name:s.seller,commission:0}; const b=bySeller[u.name]=bySeller[u.name]||{n:0,total:0,pct:commPct(u)}; b.n++; b.total+=s.subtotal;});
   const cash=byPay["Cash"]||0;
   const byCh={}; ok.forEach(s=>byCh[s.channel]=(byCh[s.channel]||0)+s.subtotal);
   S.fecho={d,prod,del,exp,byPay,bySeller,cash,byCh};
@@ -1080,17 +1080,27 @@ function vStock(v){
 }
 
 /* ----- relatório ----- */
+const COMM_DEFAULT=3; // % para vendedoras sem comissão definida em Equipa
+const commPct=u=>u&&+u.commission>0?+u.commission:(u&&u.role==="seller"?COMM_DEFAULT:0);
 async function vRel(v){
   const to=S.today, d=new Date(Date.parse(to)-6*864e5).toISOString().slice(0,10);
-  v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
+  v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[["hoje","Hoje"],["sem","Esta semana"],["mes","Este mês"],["mesp","Mês passado"]].map(([k,l])=>`<button class="chip" data-rp="${k}">${l}</button>`).join("")}</div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
   const load=async()=>{ S.rf=$("#rf").value; S.rt=$("#rt").value; try{ const r=await api(`/report?from=${S.rf}&to=${S.rt}`);
     const tot=r.byDay.reduce((a,x)=>a+x.total,0), n=r.byDay.reduce((a,x)=>a+x.n,0);
     $("#rb").innerHTML=`<div class="kpis" style="margin-top:12px"><div class="kpi"><small>Vendas</small><b>${fmt(tot)}</b></div><div class="kpi"><small>Nº vendas</small><b>${n}</b></div><div class="kpi"><small>Ticket médio</small><b>${fmt(n?tot/n:0)}</b></div></div>
       <div class="card"><div class="sec-h" style="margin-top:0"><h3 class="mont">POR DIA</h3></div><table class="t"><tr><th>Dia</th><th>Vendas</th><th>Total</th><th>Transporte</th></tr>${r.byDay.map(x=>`<tr><td>${dmy(x.day)}</td><td>${x.n}</td><td class="fmt">${fmt(x.total)}</td><td class="fmt">${fmt(x.delivery)}</td></tr>`).join("")||`<tr><td colspan="4" class="muted">Sem vendas.</td></tr>`}</table>
       <div class="sec-h"><h3 class="mont">MAIS VENDIDOS</h3></div><table class="t"><tr><th>Artigo</th><th>Qtd</th><th>Total</th></tr>${r.top.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.qty}</td><td class="fmt">${fmt(x.total)}</td></tr>`).join("")}</table>
-      <div class="sec-h"><h3 class="mont">POR VENDEDOR</h3></div><table class="t"><tr><th>Vendedor</th><th>Vendas</th><th>Total</th></tr>${r.bySeller.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.n}</td><td class="fmt">${fmt(x.total)}</td></tr>`).join("")}</table></div>`;
+      <div class="sec-h"><h3 class="mont">POR VENDEDOR</h3><span class="small muted">comissão sobre vendas sem transporte</span></div><table class="t"><tr><th>Vendedor</th><th>Vendas</th><th>Total</th><th>%</th><th>Comissão</th></tr>${r.bySeller.map(x=>{const pc=commPct(x);return `<tr><td>${esc(x.name)}</td><td>${x.n}</td><td class="fmt">${fmt(x.total)}</td><td>${pc}%</td><td class="fmt"><b>${fmt(Math.round(x.total*pc/100))}</b></td></tr>`;}).join("")}
+      <tr><td colspan="4"><b>Total comissões</b></td><td class="fmt"><b>${fmt(r.bySeller.reduce((a,x)=>a+Math.round(x.total*commPct(x)/100),0))}</b></td></tr></table></div>`;
   }catch(e){ $("#rb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; } };
-  $("#rf").onchange=load; $("#rt").onchange=load; load();
+  $("#rf").onchange=load; $("#rt").onchange=load;
+  $$("[data-rp]",v).forEach(b=>b.onclick=()=>{ const t=S.today, k=b.dataset.rp; let f=t, e=t;
+    if(k==="sem"){ const dt=new Date(t+"T12:00:00Z"); dt.setUTCDate(dt.getUTCDate()-((dt.getUTCDay()+6)%7)); f=dt.toISOString().slice(0,10); }
+    if(k==="mes") f=t.slice(0,8)+"01";
+    if(k==="mesp"){ const dt=new Date(t.slice(0,8)+"01T12:00:00Z"); dt.setUTCDate(0); e=dt.toISOString().slice(0,10); f=e.slice(0,8)+"01"; }
+    $("#rf").value=f; $("#rt").value=e; load(); });
+  load();
 }
 
 /* ----- equipa ----- */

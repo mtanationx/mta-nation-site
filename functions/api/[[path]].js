@@ -989,7 +989,7 @@ export async function onRequest(ctx) {
     const from = url.searchParams.get("from") || today(), to = url.searchParams.get("to") || today();
     const byDay = (await db.prepare(`SELECT day, COUNT(*) n, SUM(subtotal) total, SUM(delivery) delivery FROM sales WHERE void=0 AND day BETWEEN ? AND ? GROUP BY day ORDER BY day`).bind(from, to).all()).results;
     const top = (await db.prepare(`SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.unit_price) total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY i.product_id ORDER BY qty DESC LIMIT 20`).bind(from, to).all()).results;
-    const bySeller = (await db.prepare(`SELECT u.name, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to).all()).results;
+    const bySeller = (await db.prepare(`SELECT u.id, u.name, u.role, u.commission, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to).all()).results;
     return json({ from, to, byDay, top, bySeller });
   }
 

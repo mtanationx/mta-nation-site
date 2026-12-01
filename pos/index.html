@@ -383,7 +383,7 @@ async function vFecho(v){
   const cash=byPay["Cash"]||0;
   const byCh={}; ok.forEach(s=>byCh[s.channel]=(byCh[s.channel]||0)+s.subtotal);
   S.fecho={d,prod,del,exp,byPay,bySeller,cash,byCh};
-  const C=cl&&cl.close, canClose=S.day===S.today||admin;
+  const C=cl&&cl.close, canClose=S.day===S.today||(admin&&d.sales.some(x=>!x.imported));
   const closeCard=C?`<div class="card" style="margin-top:12px;background:#e6f4ea;border-color:#b7dfc3"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b style="color:var(--grn)">🔒 Dia fechado</b> <span class="small">por ${esc(C.by_name||"—")} às ${hm(C.ts)}</span>
       <div class="small" style="margin-top:4px">Contado ${fmt(C.counted)} · Esperado ${fmt(C.expected)} · <b style="color:${C.diff===0?"var(--grn)":"var(--red)"}">${C.diff===0?"sem diferença":(C.diff>0?"sobra ":"falta ")+fmt(Math.abs(C.diff))}</b>${C.notes?` · “${esc(C.notes)}”`:""}</div>
       ${cl.after?`<div class="small" style="color:#8a6d00;margin-top:4px">⚠️ ${cl.after} ${cl.after===1?"venda feita":"vendas feitas"} depois do fecho — fecha de novo.</div>`:""}</div>

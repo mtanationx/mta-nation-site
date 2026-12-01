@@ -1085,6 +1085,7 @@ const commPct=u=>u&&+u.commission>0?+u.commission:(u&&u.role==="seller"?COMM_DEF
 async function vRel(v){
   const to=S.today, d=new Date(Date.parse(to)-6*864e5).toISOString().slice(0,10);
   v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
+    ${S.user.role==="admin"&&!(S.settings||{}).hist_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas Jan–Nov 2026</b><div class="small muted">780 vendas da Google Sheet. Entram no relatório e nas comissões; não mexem no stock, na caixa nem nos nº de recibo.</div></div><button class="btn" id="himp">Importar histórico</button></div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[["hoje","Hoje"],["sem","Esta semana"],["mes","Este mês"],["mesp","Mês passado"]].map(([k,l])=>`<button class="chip" data-rp="${k}">${l}</button>`).join("")}</div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
   const load=async()=>{ S.rf=$("#rf").value; S.rt=$("#rt").value; try{ const r=await api(`/report?from=${S.rf}&to=${S.rt}`);
     const tot=r.byDay.reduce((a,x)=>a+x.total,0), n=r.byDay.reduce((a,x)=>a+x.n,0), dl=r.byDay.reduce((a,x)=>a+(x.delivery||0),0);
@@ -1095,6 +1096,9 @@ async function vRel(v){
       <tr><td colspan="4"><b>Total comissões</b></td><td class="fmt"><b>${fmt(r.bySeller.reduce((a,x)=>a+Math.round(x.total*commPct(x)/100),0))}</b></td></tr></table></div>`;
   }catch(e){ $("#rb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; } };
   $("#rf").onchange=load; $("#rt").onchange=load;
+  const hi=$("#himp"); if(hi) hi.onclick=async()=>{ if(!confirmBox("Importar as 780 vendas de janeiro a novembro? Só se faz uma vez.")) return;
+    hi.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{}}); hi.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);
+      S.settings.hist_done="1"; await boot(); toast("Histórico importado"); vRel(v); }catch(e){ toast(e.message); hi.disabled=false; hi.textContent="Continuar importação"; } };
   $$("[data-rp]",v).forEach(b=>b.onclick=()=>{ const t=S.today, k=b.dataset.rp; let f=t, e=t;
     if(k==="sem"){ const dt=new Date(t+"T12:00:00Z"); dt.setUTCDate(dt.getUTCDate()-((dt.getUTCDay()+6)%7)); f=dt.toISOString().slice(0,10); }
     if(k==="mes") f=t.slice(0,8)+"01";

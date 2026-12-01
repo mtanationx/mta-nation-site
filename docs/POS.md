@@ -75,3 +75,11 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 ## Comissões (01/12)
 - Percentagem por vendedor: `users.commission` se for maior que 0; caso contrário, 3% (`COMM_DEFAULT`) para o papel seller e 0% para gerente/admin.
 - Aparece no Relatório (Por vendedor, com o total de comissões) e no Fecho. O Relatório tem também os atalhos Hoje / Esta semana / Este mês / Mês passado.
+
+## Histórico de vendas Jan–Nov 2026 (01/12)
+- O ficheiro `functions/_lib/seed-history.js` tem 780 vendas da Google Sheet "Clientes_WhatsApp_OG" › Vendas (1.776.088 MT em peças + 18.048 MT de transporte). Faltam maio e quase todo agosto.
+- A importação faz-se em Relatório → "Importar histórico" (só admin). Chama `POST /import/history` em blocos de 80; o progresso fica em `settings.hist_next` e o fim em `hist_done`.
+- As vendas entram com `sales.imported=1`, um item `product_id='hist'` com o texto do artigo e a nota "importado". Ficam excluídas do saldo da caixa e não mexem no stock nem no nº de recibo.
+- Os clientes com telefone válido são criados ou ligados (fonte "Histórico").
+- Vendedores sem conta são criados inativos: Latifa, Pércia, Nércia (seller), Azevedo (manager, 0%) e "(sem vendedor)" (admin) para as 451 vendas sem nome. As vendas "Renato / Vishma" ficam com a Vishma; "STD" passou a STB.
+- O nº de recibo passou a ser a coluna `sales.receipt` (MAX+1, começa em 224). As vendas antigas com offset são migradas.

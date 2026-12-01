@@ -1,5 +1,6 @@
 import LOG_SEED from "../_lib/seed-logistics.js";
 import GIVING_SEED from "../_lib/seed-giving.js";
+import HIST from "../_lib/seed-history.js";
 // MTA Nation POS — API (Cloudflare Pages Functions + D1, binding "DB")
 // Rotas em /api/*. Ver docs/POS.md.
 
@@ -39,7 +40,7 @@ let ready = false;
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
-  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
   ready = true;
 }
@@ -303,16 +304,19 @@ export async function onRequest(ctx) {
         .bind(day, "Entrega", saleId, (body.customer || "").slice(0, 80), (body.phone || "").slice(0, 30), String(q.address || "").slice(0, 300), +q.lat || null, +q.lng || null, km, km ? Math.round(km * 20) / 10 : null, Math.round(+body.delivery || 0), "", user.id, Date.now()).run();
     }
     const n = await db.prepare(`SELECT COUNT(*) AS n FROM sales WHERE day=? AND id<=?`).bind(day, saleId).first();
-    // Nº de recibo contínuo: a 1.ª venda com esta regra recebe o nº 224
-    await db.prepare(`INSERT INTO settings(k,v) VALUES('receipt_offset',?) ON CONFLICT(k) DO NOTHING`).bind(String(224 - saleId)).run();
-    const off = +(await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first()).v;
-    return json({ ok: true, id: saleId, number: n.n, receipt: saleId + off, review: `s=${saleId}&k=${reviewToken}` });
+    // Nº de recibo contínuo (começa em 224); vendas importadas não gastam números
+    const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
+    if (ro) await db.prepare(`UPDATE sales SET receipt=id+? WHERE receipt IS NULL AND imported=0 AND id+?>=224 AND id<?`).bind(+ro.v, +ro.v, saleId).run();
+    const mx = await db.prepare(`SELECT MAX(receipt) m FROM sales`).first();
+    const receipt = mx && mx.m ? mx.m + 1 : 224;
+    await db.prepare(`UPDATE sales SET receipt=? WHERE id=?`).bind(receipt, saleId).run();
+    return json({ ok: true, id: saleId, number: n.n, receipt, review: `s=${saleId}&k=${reviewToken}` });
   }
   if (path === "/sales" && m === "GET") {
     const day = url.searchParams.get("day") || today();
     const sales = await saleDetail(db, "s.day=?", [day]);
     const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
-    if (ro) sales.forEach(x => { if (x.id + +ro.v >= 224) x.receipt = x.id + +ro.v; });
+    if (ro) sales.forEach(x => { if (!x.receipt && !x.imported && x.id + +ro.v >= 224) x.receipt = x.id + +ro.v; });
     const expenses = (await db.prepare(`SELECT e.*, u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.day=? ORDER BY e.id`).bind(day).all()).results;
     return json({ day, sales, expenses });
   }
@@ -341,7 +345,7 @@ export async function onRequest(ctx) {
 
   // Fecho do dia (contagem da gaveta)
   const cashBalance = async () => {
-    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t FROM sales WHERE void=0 AND payment='Cash'`).first();
+    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t FROM sales WHERE void=0 AND imported=0 AND payment='Cash'`).first();
     const exp = await db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE paid_cash=1`).first();
     const mv = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) t FROM cash_moves`).first();
     return inn.t - exp.t + mv.t;
@@ -381,6 +385,46 @@ export async function onRequest(ctx) {
     if (!mgr) return err("Só a gerência pode reabrir o dia", 403);
     await db.prepare(`DELETE FROM day_close WHERE day=?`).bind(clM[1]).run();
     return json({ ok: true });
+  }
+
+
+  // Importar histórico de vendas (Jan–Nov 2026) em blocos
+  if (path === "/import/history" && m === "POST") {
+    if (!admin) return err("Só o admin", 403);
+    const done = await db.prepare(`SELECT v FROM settings WHERE k='hist_done'`).first();
+    if (done) return json({ ok: true, done: true, total: HIST.length, next: HIST.length });
+    const from = +((await db.prepare(`SELECT v FROM settings WHERE k='hist_next'`).first()) || { v: 0 }).v;
+    const chunk = HIST.slice(from, from + 80);
+    // vendedores
+    const nk = x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+    let users = (await db.prepare(`SELECT id,name FROM users`).all()).results;
+    const uid = {};
+    for (const nm of [...new Set(chunk.map(r => r[9] || "(sem vendedor)"))]) {
+      let u = users.find(x => nk(x.name) === nk(nm)) || users.find(x => nk(x.name).split(" ")[0] === nk(nm));
+      if (!u) {
+        const role = nm === "(sem vendedor)" ? "admin" : nm === "Azevedo" ? "manager" : "seller";
+        const r = await db.prepare(`INSERT INTO users(name,pin_hash,role,commission,active,created) VALUES(?,?,?,0,0,?)`).bind(nm, "hist-" + crypto.randomUUID(), role, today()).run();
+        u = { id: r.meta.last_row_id, name: nm }; users.push(u);
+      }
+      uid[nm] = u.id;
+    }
+    // clientes
+    const phones = [...new Set(chunk.map(r => normPhone(r[2])).filter(Boolean))];
+    if (phones.length) {
+      await db.batch(phones.map(ph => { const r = chunk.find(x => normPhone(x[2]) === ph); return db.prepare(`INSERT INTO customers(name,phone,source,created,updated) VALUES(?,?,?,?,?) ON CONFLICT(phone) DO NOTHING`).bind(r[3] || "", ph, "Histórico", r[0], Date.now()); }));
+    }
+    const cmap = {};
+    if (phones.length) (await db.prepare(`SELECT id,phone FROM customers WHERE phone IN (${phones.map(() => "?").join(",")})`).bind(...phones).all()).results.forEach(c => cmap[c.phone] = c.id);
+    // vendas
+    const ins = await db.batch(chunk.map((r, i) => db.prepare(`INSERT INTO sales(day,ts,user_id,channel,payment,delivery,subtotal,customer,phone,notes,customer_id,source,imported) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1) RETURNING id`)
+      .bind(r[0], Date.parse(r[0] + "T12:00:00+02:00") + (from + i) * 1000, uid[r[9] || "(sem vendedor)"], r[8], r[7], r[6] || 0, r[5], r[3] || "", r[2] || "", (r[10] ? r[10] + " · " : "") + "importado", cmap[normPhone(r[2])] || null, "Histórico")));
+    const COR = { P: "prata", D: "ouro" };
+    await db.batch(chunk.map((r, i) => db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,cor,size,qty,unit_price,list_price) VALUES(?,?,?,?,?,1,?,?)`)
+      .bind(ins[i].results[0].id, "hist", r[1], COR[r[4]] || (r[4] ? r[4] : "-"), "-", r[5], r[5])));
+    const next = from + chunk.length;
+    await db.prepare(`INSERT INTO settings(k,v) VALUES('hist_next',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(String(next)).run();
+    if (next >= HIST.length) await db.prepare(`INSERT INTO settings(k,v) VALUES('hist_done',?) ON CONFLICT(k) DO NOTHING`).bind(today()).run();
+    return json({ ok: true, done: next >= HIST.length, total: HIST.length, next });
   }
 
   // Despesas
@@ -901,11 +945,11 @@ export async function onRequest(ctx) {
   if (path === "/cash" && m === "GET") {
     const last = await db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id WHERE c.type='recolha' ORDER BY c.id DESC LIMIT 1`).first();
     const since = last ? last.ts : 0;
-    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t, COUNT(*) n FROM sales WHERE void=0 AND payment='Cash'`).first();
+    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t, COUNT(*) n FROM sales WHERE void=0 AND imported=0 AND payment='Cash'`).first();
     const exp = await db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE paid_cash=1`).first();
     const mv = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) t FROM cash_moves`).first();
     const balance = inn.t - exp.t + mv.t;
-    const sales = (await db.prepare(`SELECT s.id,s.day,s.ts,s.subtotal,s.delivery,s.customer,u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.payment='Cash' AND s.ts>? ORDER BY s.id`).bind(since).all()).results;
+    const sales = (await db.prepare(`SELECT s.id,s.day,s.ts,s.subtotal,s.delivery,s.customer,u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.payment='Cash' AND s.ts>? ORDER BY s.id`).bind(since).all()).results;
     const expenses = (await db.prepare(`SELECT e.id,e.day,e.ts,e.type,e.amount,e.notes,u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.paid_cash=1 AND e.ts>? ORDER BY e.id`).bind(since).all()).results;
     const moves = (await db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.id DESC LIMIT 30`).all()).results;
     return json({ balance, since, last, sales, expenses, moves });

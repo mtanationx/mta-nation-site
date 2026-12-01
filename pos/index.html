@@ -358,7 +358,7 @@ async function checkout(){
 }
 function receipt(s){
   const lines=s.items.map(i=>`• ${i.qty>1?i.qty+"x ":""}${itemLabel(i)} — ${fmt(i.unit_price*i.qty)}`);
-  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(S.today)} ${hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
+  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(S.today)} ${hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência!\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\nGostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
 }
 function done(m,s){
   const ph=waNum(s.phone);
@@ -445,7 +445,7 @@ async function closeModal(day,ok,discT,after){
       m.remove(); toast("Dia fechado");
       const pays=Object.entries(F.byPay).map(([k,v])=>`  ${k}: ${fmt(v)}`).join("\n")||"  —";
       const det=DENOM.filter(d=>cnt[d]).map(d=>`${cnt[d]}×${d}`).join(" · ");
-      const t2=`*🔒 Fecho MTA Nation — ${dmy(day)}*\nFechado por ${S.user.name} às ${hm(Date.now())}\n\nVendas: ${fmt(F.prod)} (${ok.length} vendas)\nTransporte: ${fmt(F.del)}\nTotal: ${fmt(F.prod+F.del)}\nDescontos: ${fmt(discT)}\nDespesas: ${fmt(F.exp)}\n\n*Por pagamento*\n${pays}\n\n*Gaveta*\nContado: ${fmt(r.counted)}${det?` (${det})`:""}\nEsperado: ${fmt(r.expected)}\nDiferença: ${r.diff===0?"0 ✅":(r.diff>0?"+":"−")+fmt(Math.abs(r.diff))+" ⚠️"}${$("#cl_n",m).value.trim()?`\nNota: ${$("#cl_n",m).value.trim()}`:""}`;
+      const t2=`*Fecho MTA Nation — ${dmy(day)}*\nFechado por ${S.user.name} às ${hm(Date.now())}\n\nVendas: ${fmt(F.prod)} (${ok.length} vendas)\nTransporte: ${fmt(F.del)}\nTotal: ${fmt(F.prod+F.del)}\nDescontos: ${fmt(discT)}\nDespesas: ${fmt(F.exp)}\n\n*Por pagamento*\n${pays}\n\n*Gaveta*\nContado: ${fmt(r.counted)}${det?` (${det})`:""}\nEsperado: ${fmt(r.expected)}\nDiferença: ${r.diff===0?"0 (certo)":(r.diff>0?"+":"−")+fmt(Math.abs(r.diff))}${$("#cl_n",m).value.trim()?`\nNota: ${$("#cl_n",m).value.trim()}`:""}`;
       window.open("https://wa.me/?text="+encodeURIComponent(t2),"_blank"); after();
     }catch(e){toast(e.message);} };
 }
@@ -485,7 +485,7 @@ async function vCaixa(v){
       const w=window.open("","_blank");
       try{ await api("/cash",{method:"POST",body:{type:"recolha",amount,counted,expected:c.balance,notes}});
         const d=counted-c.balance;
-        const t=`*Recolha de cash — MTA Nation*\n${dmy(S.today)} ${hm(Date.now())} · por ${S.user.name}\n\nPeríodo: desde ${c.last?`${dmy(c.last.day)} ${hm(c.last.ts)}`:"o início"}\nVendas em cash: ${fmt(sIn)} (${c.sales.length} vendas)\nDespesas pagas em cash: ${fmt(sOut)}${c.expenses.length?"\n"+c.expenses.map(x=>`  • ${x.type}: ${fmt(x.amount)}`).join("\n"):""}\n\nEsperado na caixa: ${fmt(c.balance)}\nContado: ${fmt(counted)}${d?` (diferença ${d>0?"+":""}${fmt(d)})`:" ✓"}\n*Recolhido: ${fmt(amount)}*${counted-amount>0?`\nFica na caixa: ${fmt(counted-amount)}`:""}${notes?`\nNota: ${notes}`:""}`;
+        const t=`*Recolha de cash — MTA Nation*\n${dmy(S.today)} ${hm(Date.now())} · por ${S.user.name}\n\nPeríodo: desde ${c.last?`${dmy(c.last.day)} ${hm(c.last.ts)}`:"o início"}\nVendas em cash: ${fmt(sIn)} (${c.sales.length} vendas)\nDespesas pagas em cash: ${fmt(sOut)}${c.expenses.length?"\n"+c.expenses.map(x=>`  • ${x.type}: ${fmt(x.amount)}`).join("\n"):""}\n\nEsperado na caixa: ${fmt(c.balance)}\nContado: ${fmt(counted)}${d?` (diferença ${d>0?"+":""}${fmt(d)})`:" "}\n*Recolhido: ${fmt(amount)}*${counted-amount>0?`\nFica na caixa: ${fmt(counted-amount)}`:""}${notes?`\nNota: ${notes}`:""}`;
         if(w) w.location="https://wa.me/?text="+encodeURIComponent(t); m.remove(); toast("Recolha registada"); vCaixa(v);
       }catch(e){ if(w) w.close(); toast(e.message); } };
     document.body.appendChild(m); };
@@ -600,7 +600,7 @@ function quoteModal(o={}){
       <div class="row" style="flex-wrap:wrap;gap:8px">${o.onUse?`<button class="btn grn" id="quse" style="flex:1">Usar ${fmt(fee)}</button>`:`<button class="btn sec" id="qcp">📋 Copiar mensagem</button><button class="btn sec" id="qwa">WhatsApp</button><button class="btn grn" id="qreg" style="flex:1">+ Registar entrega</button>`}
       ${admin?`<button class="btn sec" id="qst" title="Só se a estrela estiver no sítio errado">★ A loja é aqui</button>`:""}</div>`;
     const q={address:$("#qa",m).value.trim()||addr,lat:dest.lat,lng:dest.lng,km:Math.round(res.km*10)/10,fee};
-    const msg=`Olá! 😊 A taxa de entrega para ${q.address||"a sua localização"} é de *${fmt(fee)}* (≈ ${kmf(res.km)} da nossa loja no Glória Mall).\n\nMTA Nation · mz.mtanation.com`;
+    const msg=`Olá! A taxa de entrega para ${q.address||"a sua localização"} é de *${fmt(fee)}* (≈ ${kmf(res.km)} da nossa loja no Glória Mall).\n\nMTA Nation · mz.mtanation.com`;
     if(o.onUse) $("#quse",m).onclick=()=>{ o.onUse(q); m.remove(); };
     else{ $("#qcp",m).onclick=async()=>{ try{await navigator.clipboard.writeText(msg);toast("Mensagem copiada");}catch(e){prompt("Copia a mensagem:",msg);} };
       $("#qwa",m).onclick=()=>window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
@@ -905,7 +905,7 @@ async function reqModal(){
     $$("[data-rq]",m).forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>x.id===+b.dataset.rq);
       const link=`https://mz.mtanation.com/avaliar/?s=${r.id}&k=${r.review_token}`;
       const nm=(r.customer||"").trim().split(" ")[0];
-      const msg=`Olá${nm?" "+nm:""}! 😊 Obrigado por escolheres a MTA Nation.\n\nPodes deixar a tua opinião sobre a tua compra? Demora só 1 minuto e é tudo num só formulário:\n${link}\n\nSe quiseres, junta uma foto com a peça 📸🖤`;
+      const msg=`Olá${nm?" "+nm:""}! Obrigado por escolheres a MTA Nation.\n\nPodes deixar a tua opinião sobre a tua compra? Demora só 1 minuto e é tudo num só formulário:\n${link}\n\nSe quiseres, junta uma foto com a peça.`;
       if(r.phone) window.open(`https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(msg)}`,"_blank");
       else { try{ await navigator.clipboard.writeText(msg); toast("Mensagem copiada"); }catch(e){ prompt("Copia:",msg); } } });
   };

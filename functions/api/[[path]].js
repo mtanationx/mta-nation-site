@@ -41,6 +41,7 @@ async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
   for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  try { await db.prepare(`UPDATE users SET role='seller', commission=-1 WHERE name='Azevedo' AND pin_hash LIKE 'hist-%' AND role='manager'`).run(); } catch (e) {}
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
   ready = true;
 }
@@ -423,8 +424,8 @@ export async function onRequest(ctx) {
     for (const nm of [...new Set(chunk.map(r => r[9] || "(sem vendedor)"))]) {
       let u = users.find(x => nk(x.name) === nk(nm)) || users.find(x => nk(x.name).split(" ")[0] === nk(nm));
       if (!u) {
-        const role = nm === "(sem vendedor)" ? "admin" : nm === "Azevedo" ? "manager" : "seller";
-        const r = await db.prepare(`INSERT INTO users(name,pin_hash,role,commission,active,created) VALUES(?,?,?,0,0,?)`).bind(nm, "hist-" + crypto.randomUUID(), role, today()).run();
+        const role = nm === "(sem vendedor)" ? "admin" : "seller";
+        const r = await db.prepare(`INSERT INTO users(name,pin_hash,role,commission,active,created) VALUES(?,?,?,?,0,?)`).bind(nm, "hist-" + crypto.randomUUID(), role, nm === "Azevedo" ? -1 : 0, today()).run();
         u = { id: r.meta.last_row_id, name: nm }; users.push(u);
       }
       uid[nm] = u.id;
@@ -517,7 +518,7 @@ export async function onRequest(ctx) {
     if (body.name) { sets.push("name=?"); b.push(String(body.name).trim()); }
     if (body.pin) { if (!/^\d{4,8}$/.test(body.pin)) return err("PIN 4–8 dígitos"); sets.push("pin_hash=?"); b.push(await sha(String(body.pin))); }
     if (body.role) { sets.push("role=?"); b.push((["admin","manager"].includes(body.role) ? body.role : "seller")); }
-    if (body.commission != null) { sets.push("commission=?"); b.push(Math.max(0, +body.commission || 0)); }
+    if (body.commission != null) { sets.push("commission=?"); b.push(+body.commission < 0 ? -1 : Math.max(0, +body.commission || 0)); }
     if (body.active != null) { sets.push("active=?"); b.push(body.active ? 1 : 0); }
     if (!sets.length) return err("Nada para alterar");
     try { await db.prepare(`UPDATE users SET ${sets.join(",")} WHERE id=?`).bind(...b, id).run(); }

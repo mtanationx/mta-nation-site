@@ -1085,7 +1085,7 @@ function vStock(v){
 
 /* ----- relatório ----- */
 const COMM_DEFAULT=3; // % para vendedoras sem comissão definida em Equipa
-const commPct=u=>u&&+u.commission>0?+u.commission:(u&&u.role==="seller"?COMM_DEFAULT:0);
+const commPct=u=>!u||+u.commission<0?0:+u.commission>0?+u.commission:(u.role==="seller"?COMM_DEFAULT:0); // -1 = sem comissão
 async function vRel(v){
   const to=S.today, d=new Date(Date.parse(to)-6*864e5).toISOString().slice(0,10);
   v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
@@ -1117,7 +1117,7 @@ async function vRel(v){
 function vEquipa(v){
   v.innerHTML=`<div class="wrap"><h2 style="margin:0 0 12px;font-size:18px">Equipa</h2>
     <div class="card" style="overflow-x:auto"><table class="t"><tr><th>Nome</th><th>Função</th><th>Comissão</th><th>Estado</th><th></th></tr>
-    ${S.users.filter(u=>!u.hist||S.showHist).map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${ROLES[u.role]||u.role}</td><td>${u.commission}%</td><td>${u.active?"Ativo":"<span class='muted'>Inativo</span>"}</td><td><button class="chip" data-ed="${u.id}">Editar</button></td></tr>`).join("")}</table></div>${S.users.some(u=>u.hist)?`<p class="small muted" style="margin-top:8px">${S.users.filter(u=>u.hist).length} nomes antigos do histórico ${S.showHist?"(só servem para o Relatório)":"estão escondidos (aparecem só no Relatório)"}. <a href="#" id="tgh">${S.showHist?"Esconder":"Mostrar"}</a></p>`:""}
+    ${S.users.filter(u=>!u.hist||S.showHist).map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${ROLES[u.role]||u.role}${u.name==="Azevedo"?" (motoboy)":""}</td><td>${commPct(u)}%</td><td>${u.active?"Ativo":"<span class='muted'>Inativo</span>"}</td><td><button class="chip" data-ed="${u.id}">Editar</button></td></tr>`).join("")}</table></div>${S.users.some(u=>u.hist)?`<p class="small muted" style="margin-top:8px">${S.users.filter(u=>u.hist).length} nomes antigos do histórico ${S.showHist?"(só servem para o Relatório)":"estão escondidos (aparecem só no Relatório)"}. <a href="#" id="tgh">${S.showHist?"Esconder":"Mostrar"}</a></p>`:""}
     <div class="sec-h"><h3 class="mont">ADICIONAR PESSOA</h3></div>
     <div class="card"><div class="row" style="flex-wrap:wrap;gap:10px"><input class="f" id="nn" placeholder="Nome" style="flex:2;min-width:140px"><input class="f" id="np" placeholder="PIN (4–8 dígitos)" inputmode="numeric" style="flex:1;min-width:120px"><input class="f" id="nc" placeholder="Comissão %" inputmode="decimal" value="3" style="flex:1;min-width:100px"><select class="f" id="nr" style="flex:1;min-width:120px">${Object.entries(ROLES).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select><button class="btn" id="nb">Adicionar</button></div>
     <p class="small muted">Cada pessoa entra com o seu PIN. A venda fica registada em nome de quem está ligado. Gerente: controla a caixa (recolhas de cash), anula vendas e apaga despesas. Admin: tudo, incluindo stock, relatórios e equipa.</p></div></div>`;

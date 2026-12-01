@@ -1063,7 +1063,8 @@ export async function onRequest(ctx) {
     histItems.forEach(r => { const ps = histParts(r.name); const tq = ps.reduce((a, x) => a + x.qty, 0) || 1; ps.forEach(x => add(x.key, x.label, x.qty, r.total * x.qty / tq)); });
     const top = Object.values(acc).map(x => ({ ...x, total: Math.round(x.total) })).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 25);
     const bySeller = (await db.prepare(`SELECT u.id, u.name, u.role, u.commission, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to).all()).results;
-    return json({ from, to, byDay, top, bySeller });
+    const posSales = (await db.prepare(`SELECT s.id, s.day, s.ts, s.subtotal, s.delivery, s.payment, s.receipt, u.name seller, (SELECT GROUP_CONCAT(name, ' + ') FROM sale_items WHERE sale_id=s.id) items FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.day BETWEEN ? AND ? ORDER BY s.id`).bind(from, to).all()).results;
+    return json({ from, to, byDay, top, bySeller, posSales });
   }
 
   return err("Rota desconhecida", 404);

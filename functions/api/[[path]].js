@@ -88,6 +88,27 @@ async function auth(req, db) {
   return u || null;
 }
 
+
+// Normaliza o texto livre dos artigos do histórico ("1 Colar Cuban 5 mm (55cm) + Anel simples T8") em peças agrupáveis
+function histKey(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/cruxifixo/g, "crucifixo").replace(/(\d)\s+mm/g, "$1mm").replace(/\b2\s*(in|em)\s*(1|one)\b/g, "2 em 1")
+    .replace(/touch off god/g, "touch of god").replace(/da vinci/g, "davinci").replace(/\banei?s\b/g, "anel").replace(/\baneis\b/g, "anel")
+    .replace(/\bcolares\b/g, "colar").replace(/\bmascotes\b/g, "mascote").replace(/\bmedalhas\b/g, "medalha").replace(/\bcubans\b/g, "cuban")
+    .replace(/\bpingentes\b/g, "pingente").replace(/^(pingente|medalha)\b/, "colar").replace(/\s+/g, " ").trim();
+}
+function histParts(name) {
+  const out = [];
+  for (let p of String(name || "").split(/\s*\+\s*|\s*,\s*(?=[A-Za-zÀ-ú])|\s+e\s+(?=[A-ZÀ-Ú])/)) {
+    p = p.replace(/\(.*?\)/g, " ").replace(/\(.*$/, " ").replace(/\)/g, " ").replace(/\bT\s*:?\s*\d+(\s*(e|\/)\s*\d+)*/gi, " ").replace(/\d+\s*cm\b/gi, " ").replace(/\btam\w*\b.*$/i, " ").replace(/\s+/g, " ").trim();
+    let qty = 1; const m = /^(\d+)\s+(.*)$/.exec(p); if (m && +m[1] < 20) { qty = +m[1]; p = m[2]; }
+    if (!p) continue;
+    const key = histKey(p); if (!key) continue;
+    const label = p.replace(/^(pingente|medalha)\b/i, "Colar").replace(/^./, c => c.toUpperCase());
+    out.push({ key, label, qty });
+  }
+  return out.length ? out : [{ key: histKey(name), label: String(name || "").trim(), qty: 1 }];
+}
 async function saleDetail(db, where, binds) {
   const sales = (await db.prepare(`SELECT s.*, u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE ${where} ORDER BY s.id`).bind(...binds).all()).results;
   if (!sales.length) return [];
@@ -1032,7 +1053,15 @@ export async function onRequest(ctx) {
     if (!admin) return err("Só o admin", 403);
     const from = url.searchParams.get("from") || today(), to = url.searchParams.get("to") || today();
     const byDay = (await db.prepare(`SELECT day, COUNT(*) n, SUM(subtotal) total, SUM(delivery) delivery FROM sales WHERE void=0 AND day BETWEEN ? AND ? GROUP BY day ORDER BY day`).bind(from, to).all()).results;
-    const top = (await db.prepare(`SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.unit_price) total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY i.product_id ORDER BY qty DESC LIMIT 20`).bind(from, to).all()).results;
+    const topPos = (await db.prepare(`SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.unit_price) total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id<>'hist' GROUP BY i.product_id`).bind(from, to).all()).results;
+    const histItems = (await db.prepare(`SELECT i.name, i.qty*i.unit_price total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id='hist'`).bind(from, to).all()).results;
+    const acc = {};
+    const add = (key, label, qty, total) => { const a = acc[key] = acc[key] || { name: label, qty: 0, total: 0 }; a.qty += qty; a.total += total; };
+    let PR = {}; try { (await (await env.ASSETS.fetch(new URL("/pos/products.json", req.url))).json()).forEach(p => PR[p.id] = p); } catch (e) {}
+    const PFX = { "Colar com Pingente": "Colar", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Brincos": "", "Pérolas": "", "Magnolia": "Anel Magnolia" };
+    topPos.forEach(r => { const p = PR[r.product_id]; let nm = r.name; if (p) { const pf = PFX[p.cat] || ""; nm = pf && !histKey(p.name).startsWith(histKey(pf).split(" ")[0]) ? pf + " " + p.name : p.name; } add(histKey(nm), nm, r.qty, r.total); });
+    histItems.forEach(r => { const ps = histParts(r.name); const tq = ps.reduce((a, x) => a + x.qty, 0) || 1; ps.forEach(x => add(x.key, x.label, x.qty, r.total * x.qty / tq)); });
+    const top = Object.values(acc).map(x => ({ ...x, total: Math.round(x.total) })).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 25);
     const bySeller = (await db.prepare(`SELECT u.id, u.name, u.role, u.commission, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to).all()).results;
     return json({ from, to, byDay, top, bySeller });
   }

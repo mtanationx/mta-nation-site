@@ -84,3 +84,4 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - Vendedores sem conta são criados inativos: Latifa, Pércia, Nércia (seller), Azevedo (manager, 0%) e "(sem vendedor)" (admin) para as 451 vendas sem nome. As vendas "Renato / Vishma" ficam com a Vishma; "STD" passou a STB.
 - O nº de recibo passou a ser a coluna `sales.receipt` (MAX+1, começa em 224). As vendas antigas com offset são migradas.
 - Mais vendidos: os itens do histórico (texto livre) são partidos por '+' e normalizados (`histParts`/`histKey`: quantidades, tamanhos, erros de escrita; pingente/medalha passam a colar), e o valor é repartido pelas peças. As vendas do POS juntam-se pelo nome com o prefixo da categoria (via `env.ASSETS` /pos/products.json).
+- Logística: campo ZAR (`logistics.zar`). O MZN é calculado a `settings.zar_rate` (3,5 por defeito), e o admin muda o câmbio USD/ZAR no botão 'Câmbio' do separador.

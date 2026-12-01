@@ -40,7 +40,7 @@ let ready = false;
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
-  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
   ready = true;
 }
@@ -797,7 +797,7 @@ export async function onRequest(ctx) {
   if (path.startsWith("/logistics") && !mgr) return err("Só a gerência", 403);
   if (path === "/logistics" && m === "GET") {
     await ensureLogSeed();
-    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,mzn,pickup,supplier,brand,tracking,notes,has_file,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
+    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,brand,tracking,notes,has_file,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
     return json({ rows });
   }
   const LF = ["name", "order_day", "arrival_day", "status", "via", "supplier", "brand", "tracking", "notes", "pay_method", "pickup_method"];
@@ -810,7 +810,7 @@ export async function onRequest(ctx) {
   }
   if (path === "/logistics" && m === "POST") {
     if (!String(body.name || "").trim()) return err("Escreve o nome da encomenda");
-    const r = await db.prepare(`INSERT INTO logistics(${LF.join(",")},usd,mzn,pickup,user_id,ts) VALUES(${LF.map(() => "?").join(",")},?,?,?,?,?)`).bind(...LF.map(k => String(body[k] || "").slice(0, 300)), numOrNull(body.usd), body.mzn === "" || body.mzn == null ? null : Math.round(+body.mzn), body.pickup === "" || body.pickup == null ? null : Math.round(+body.pickup), user.id, Date.now()).run();
+    const r = await db.prepare(`INSERT INTO logistics(${LF.join(",")},usd,zar,mzn,pickup,user_id,ts) VALUES(${LF.map(() => "?").join(",")},?,?,?,?,?,?)`).bind(...LF.map(k => String(body[k] || "").slice(0, 300)), numOrNull(body.usd), numOrNull(body.zar), body.mzn === "" || body.mzn == null ? null : Math.round(+body.mzn), body.pickup === "" || body.pickup == null ? null : Math.round(+body.pickup), user.id, Date.now()).run();
     try { await saveLogFile(r.meta.last_row_id, body.file); } catch (e) { return err(e.message); }
     return json({ ok: true, id: r.meta.last_row_id });
   }
@@ -819,6 +819,7 @@ export async function onRequest(ctx) {
     const sets = [], b = [];
     LF.forEach(k => { if (body[k] != null) { sets.push(`${k}=?`); b.push(String(body[k]).slice(0, 300)); } });
     if (body.usd !== undefined) { sets.push("usd=?"); b.push(numOrNull(body.usd)); }
+    if (body.zar !== undefined) { sets.push("zar=?"); b.push(numOrNull(body.zar)); }
     ["mzn", "pickup"].forEach(k => { if (body[k] !== undefined) { sets.push(`${k}=?`); b.push(body[k] === "" || body[k] == null ? null : Math.round(+body[k])); } });
     if (sets.length) await db.prepare(`UPDATE logistics SET ${sets.join(",")} WHERE id=?`).bind(...b, +lM[1]).run();
     try { await saveLogFile(+lM[1], body.file); } catch (e) { return err(e.message); }

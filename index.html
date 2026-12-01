@@ -19,7 +19,7 @@ var ph=now<T1?1:(now<T2?2:3); window.MTA_PH=ph;
 window.MTA_PCT=ph===1?(v?50:30):ph===2?(v?25:15):0;
 window.MTA_END=ph===1?T1:null;
 window.MTA_BN=ph===1?(v?"banner-bf":"banner-bf30"):ph===2?(v?"banner-bf25":"banner-bf15"):"banner-main";
-if(ph===3)document.write('<style>#heroLink .hero-in .vh{position:static!important;width:auto;height:auto;clip:auto;margin:0;overflow:visible;white-space:normal}#heroLink:after{display:block;background:linear-gradient(180deg,rgba(0,0,0,0) 55%,rgba(0,0,0,.6) 100%)}#heroLink .hero-in{z-index:2;padding-bottom:34px}#heroLink h1{text-transform:uppercase}</style>');
+if(ph===3)document.write('<style>#heroLink .hero-in .vh{position:static!important;width:auto;height:auto;clip:auto;margin:0;overflow:visible;white-space:normal}#heroLink:after{display:block;background:linear-gradient(180deg,rgba(0,0,0,0) 55%,rgba(0,0,0,.6) 100%)}#heroLink .hero-in{z-index:2;padding-bottom:34px}#heroLink .hero-in h1.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#heroLink .kick{font-size:12px}</style>');
 if(MTA_BN)document.write('<link rel="preload" as="image" type="image/webp" imagesrcset="img/'+MTA_BN+'-720.webp 720w, img/'+MTA_BN+'-1036.webp 1036w" imagesizes="(min-width:760px) 540px, 100vw" fetchpriority="high">');})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">

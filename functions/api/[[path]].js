@@ -40,7 +40,7 @@ let ready = false;
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
-  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
   ready = true;
 }
@@ -797,10 +797,12 @@ export async function onRequest(ctx) {
   if (path.startsWith("/logistics") && !mgr) return err("Só a gerência", 403);
   if (path === "/logistics" && m === "GET") {
     await ensureLogSeed();
-    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,brand,tracking,notes,has_file,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
+    const mig = (await db.prepare(`SELECT id,supplier FROM logistics WHERE supplier LIKE 'http%' AND (supplier_url IS NULL OR supplier_url='')`).all()).results;
+    for (const r of mig) { let nm = ""; try { const h = new URL(r.supplier).hostname.replace(/^www\./, "").split("."); nm = h.length > 2 ? h[0] + " · " + h[1] : h[0]; } catch (e) {} await db.prepare(`UPDATE logistics SET supplier=?, supplier_url=? WHERE id=?`).bind(nm, r.supplier, r.id).run(); }
+    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,supplier_url,brand,tracking,notes,has_file,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
     return json({ rows });
   }
-  const LF = ["name", "order_day", "arrival_day", "status", "via", "supplier", "brand", "tracking", "notes", "pay_method", "pickup_method"];
+  const LF = ["name", "order_day", "arrival_day", "status", "via", "supplier", "supplier_url", "brand", "tracking", "notes", "pay_method", "pickup_method"];
   const numOrNull = v => v === "" || v == null ? null : +String(v).replace(",", ".");
   async function saveLogFile(id, data) {
     if (!data) return;

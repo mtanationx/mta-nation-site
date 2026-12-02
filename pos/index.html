@@ -296,7 +296,7 @@ function drawCart(){
   const gross=cartGross(), sub=cartTotal(), n=S.cart.reduce((a,i)=>a+i.qty,0);
   const cb=$("#cbar"); cb.innerHTML=`<span>Carrinho · ${n} ${n===1?"artigo":"artigos"}</span><span>${fmt(sub)}</span>`; cb.classList.toggle("hide",!n);
   c.innerHTML=`<div class="row" style="justify-content:space-between"><h3 class="mont">CARRINHO</h3><button class="qbtn hide-d" id="cx" style="${innerWidth>860?"display:none":""}">✕</button></div>
-    <label class="row small" style="gap:8px;margin-bottom:6px"><input type="checkbox" id="vip" ${S.vip?"checked":""}> Cliente VIP (${vipPct()}% em vez de ${promoPct()}%)</label>
+    ${promoPct()||vipPct()?`<label class="row small" style="gap:8px;margin-bottom:6px"><input type="checkbox" id="vip" ${S.vip?"checked":""}> Cliente VIP (${vipPct()}% em vez de ${promoPct()}%)</label>`:""}
     ${S.cart.length?S.cart.map((i,k)=>`<div class="ci"><div><b>${esc(i.name)}</b><div class="v">${esc([COR[i.cor]||"",i.size!=="-"?"Tamanho "+i.size:""].filter(Boolean).join(" · "))}${i.list_price&&i.unit_price<i.list_price?` · <s>${fmt(i.list_price)}</s>`:""}</div></div><b class="fmt">${fmt(i.unit_price*i.qty)}</b>
       <div class="ctl"><button class="qbtn" data-m="${k}">−</button><b>${i.qty}</b><button class="qbtn" data-p="${k}">+</button><span class="small muted" style="margin-left:auto">un.</span><input inputmode="numeric" data-pr="${k}" value="${i.unit_price}"><button class="qbtn" data-r="${k}" title="Remover">🗑</button></div></div>`).join("")
       :`<p class="empty">Toca num artigo para adicionar.</p>`}
@@ -306,7 +306,7 @@ function drawCart(){
     <button class="btn grn" id="pay" style="width:100%" ${S.cart.length?"":"disabled"}>Finalizar venda</button>
     ${S.cart.length?`<button class="btn sec" id="clr" style="width:100%;margin-top:8px">Limpar carrinho</button>`:""}`;
   const cx=$("#cx"); if(cx) cx.onclick=()=>c.classList.remove("open");
-  $("#vip").onchange=e=>{S.vip=e.target.checked; S.cart.forEach(i=>{const p=S.products.find(x=>x.id===i.product_id); if(p&&p.price) i.unit_price=salePrice(p);}); saveCart(); drawCart(); };
+  const vipEl=$("#vip"); if(vipEl) vipEl.onchange=e=>{S.vip=e.target.checked; S.cart.forEach(i=>{const p=S.products.find(x=>x.id===i.product_id); if(p&&p.price) i.unit_price=salePrice(p);}); saveCart(); drawCart(); };
   $$("[data-m]",c).forEach(b=>b.onclick=()=>{const i=S.cart[+b.dataset.m]; i.qty--; if(i.qty<1) S.cart.splice(+b.dataset.m,1); saveCart(); drawCart();});
   $$("[data-p]",c).forEach(b=>b.onclick=()=>{S.cart[+b.dataset.p].qty++; saveCart(); drawCart();});
   $$("[data-r]",c).forEach(b=>b.onclick=()=>{S.cart.splice(+b.dataset.r,1); saveCart(); drawCart();});

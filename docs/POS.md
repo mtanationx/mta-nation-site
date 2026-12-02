@@ -109,3 +109,4 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
   - forma de pagamento e local da venda (100% empilhado);
   - média por dia da semana.
 - Ficam de fora o mês atual e os meses com menos de 8 dias registados (por exemplo, agosto de 2026).
+- Menu (02/12): o Ponto passou para dentro de Equipa (sub-separadores Equipa | Ponto). A gerente vê a Equipa só com o Ponto; o admin vê os dois.

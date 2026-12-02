@@ -548,9 +548,9 @@ export async function onRequest(ctx) {
     const NEWSRC = {}; let anon = 0, anonV = 0;
     const normSrc = x => { x = String(x || "").trim(); if (!x || x === "Histórico") return "Sem origem"; if (/insta/i.test(x)) return "Instagram"; if (/face/i.test(x)) return "Facebook"; if (/whats/i.test(x)) return "WhatsApp"; if (/habitual/i.test(x)) return "Cliente habitual"; if (/passou|loja/i.test(x)) return "Passou na loja"; if (/recom/i.test(x)) return "Recomendação"; return x; };
     for (const r of sales) {
-      const k = key(r.day); const p = P[k] = P[k] || { k, sales: 0, value: 0, anon: 0, nw: 0, ret: 0, nwV: 0, retV: 0, cust: new Set() };
+      const k = key(r.day); const p = P[k] = P[k] || { k, sales: 0, value: 0, anon: 0, anonV: 0, nw: 0, ret: 0, nwV: 0, retV: 0, cust: new Set() };
       p.sales++; p.value += r.subtotal;
-      if (!r.cid) { p.anon++; anon++; anonV += r.subtotal; continue; }
+      if (!r.cid) { p.anon++; p.anonV += r.subtotal; anon++; anonV += r.subtotal; continue; }
       let c = C[r.cid];
       if (!c) { c = C[r.cid] = { first: r.day, fk: k, last: r.day, n: 0, v: 0, days: [] }; const src = r.source === "Histórico" ? ({ Loja: "Loja (histórico)", WhatsApp: "WhatsApp (histórico)", Delivery: "Delivery (histórico)", Evento: "Evento (histórico)" }[r.channel] || "Sem origem") : normSrc(r.source || r.csrc); NEWSRC[k] = NEWSRC[k] || {}; NEWSRC[k][src] = (NEWSRC[k][src] || 0) + 1; }
       if (c.fk === k) { if (!p.cust.has(r.cid)) p.nw++; p.nwV += r.subtotal; } else { if (!p.cust.has(r.cid)) p.ret++; p.retV += r.subtotal; }
@@ -563,7 +563,7 @@ export async function onRequest(ctx) {
     const minus = n => new Date(Date.parse(T) - n * 864e5).toISOString().slice(0, 10);
     const active90 = cs.filter(c => c.last >= minus(90)).length;
     const lapsed = cs.filter(c => c.days.length >= 2 && c.last < minus(90)).length;
-    const periods = Object.values(P).sort((a, b) => a.k < b.k ? 1 : -1).slice(0, per === "week" ? 16 : 13).map(p => ({ k: p.k, sales: p.sales, value: p.value, anon: p.anon, nw: p.nw, ret: p.ret, nwV: p.nwV, retV: p.retV, src: NEWSRC[p.k] || {} }));
+    const periods = Object.values(P).sort((a, b) => a.k < b.k ? 1 : -1).slice(0, per === "week" ? 16 : 13).map(p => ({ k: p.k, sales: p.sales, value: p.value, anon: p.anon, anonV: p.anonV, nw: p.nw, ret: p.ret, nwV: p.nwV, retV: p.retV, src: NEWSRC[p.k] || {} }));
     const srcAll = {}; Object.values(NEWSRC).forEach(o => Object.entries(o).forEach(([a, b]) => srcAll[a] = (srcAll[a] || 0) + b));
     const top = (await db.prepare(`${CUST_STATS} GROUP BY c.id HAVING n>0 ORDER BY total DESC LIMIT 10`).all()).results.map(x => ({ id: x.id, name: x.name, phone: x.phone, n: x.n, total: x.total, last: x.last }));
     return json({

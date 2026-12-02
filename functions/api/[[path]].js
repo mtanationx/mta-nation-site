@@ -1,6 +1,7 @@
 import LOG_SEED from "../_lib/seed-logistics.js";
 import GIVING_SEED from "../_lib/seed-giving.js";
 import HIST from "../_lib/seed-history.js";
+import HIST25 from "../_lib/seed-history-2025.js";
 // MTA Nation POS — API (Cloudflare Pages Functions + D1, binding "DB")
 // Rotas em /api/*. Ver docs/POS.md.
 
@@ -413,10 +414,12 @@ export async function onRequest(ctx) {
   // Importar histórico de vendas (Jan–Nov 2026) em blocos
   if (path === "/import/history" && m === "POST") {
     if (!admin) return err("Só o admin", 403);
-    const done = await db.prepare(`SELECT v FROM settings WHERE k='hist_done'`).first();
-    if (done) return json({ ok: true, done: true, total: HIST.length, next: HIST.length });
-    const from = +((await db.prepare(`SELECT v FROM settings WHERE k='hist_next'`).first()) || { v: 0 }).v;
-    const chunk = HIST.slice(from, from + 80);
+    const is25 = (body && body.set) === "2025" || url.searchParams.get("set") === "2025";
+    const DATA = is25 ? HIST25 : HIST, KN = is25 ? "hist25_next" : "hist_next", KD = is25 ? "hist25_done" : "hist_done";
+    const done = await db.prepare(`SELECT v FROM settings WHERE k=?`).bind(KD).first();
+    if (done) return json({ ok: true, done: true, total: DATA.length, next: DATA.length });
+    const from = +((await db.prepare(`SELECT v FROM settings WHERE k=?`).bind(KN).first()) || { v: 0 }).v;
+    const chunk = DATA.slice(from, from + 80);
     // vendedores
     const nk = x => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
     let users = (await db.prepare(`SELECT id,name FROM users`).all()).results;
@@ -444,9 +447,13 @@ export async function onRequest(ctx) {
     await db.batch(chunk.map((r, i) => db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,cor,size,qty,unit_price,list_price) VALUES(?,?,?,?,?,1,?,?)`)
       .bind(ins[i].results[0].id, "hist", r[1], COR[r[4]] || (r[4] ? r[4] : "-"), "-", r[5], r[5])));
     const next = from + chunk.length;
-    await db.prepare(`INSERT INTO settings(k,v) VALUES('hist_next',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(String(next)).run();
-    if (next >= HIST.length) await db.prepare(`INSERT INTO settings(k,v) VALUES('hist_done',?) ON CONFLICT(k) DO NOTHING`).bind(today()).run();
-    return json({ ok: true, done: next >= HIST.length, total: HIST.length, next });
+    await db.prepare(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(KN, String(next)).run();
+    if (next >= DATA.length) {
+      await db.prepare(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING`).bind(KD, today()).run();
+      // correção feita na folha depois da 1.ª importação: transporte de 23/11/2026 passou de 100 para 200
+      if (is25) await db.prepare(`UPDATE sales SET delivery=200 WHERE imported=1 AND day='2026-11-23' AND delivery=100 AND id IN (SELECT sale_id FROM sale_items WHERE name='Colar rope 3mm + anel ARC T:9 + mascote cuban 3mm')`).run();
+    }
+    return json({ ok: true, done: next >= DATA.length, total: DATA.length, next });
   }
 
   // Despesas

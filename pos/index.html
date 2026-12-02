@@ -1124,6 +1124,7 @@ async function vRel(v){
   const to=S.today, d=new Date(Date.parse(to)-6*864e5).toISOString().slice(0,10);
   v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
     ${S.user.role==="admin"&&!(S.settings||{}).hist_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas Jan–Nov 2026</b><div class="small muted">780 vendas da Google Sheet. Entram no relatório e nas comissões; não mexem no stock, na caixa nem nos nº de recibo.</div></div><button class="btn" id="himp">Importar histórico</button></div>`:""}
+    ${S.user.role==="admin"&&(S.settings||{}).hist_done&&!(S.settings||{}).hist25_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas 2025</b><div class="small muted">1.118 vendas de 2025 (Notion) + 1 troca de 19/11/2026 e a correção do transporte de 23/11/2026. Não mexem no stock, na caixa nem nos recibos.</div></div><button class="btn" id="himp25">Importar 2025</button></div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[["hoje","Hoje"],["sem","Esta semana"],["mes","Este mês"],["mesp","Mês passado"]].map(([k,l])=>`<button class="chip" data-rp="${k}">${l}</button>`).join("")}</div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
   const load=async()=>{ S.rf=$("#rf").value; S.rt=$("#rt").value; try{ const r=await api(`/report?from=${S.rf}&to=${S.rt}`);
     const tot=r.byDay.reduce((a,x)=>a+x.total,0), n=r.byDay.reduce((a,x)=>a+x.n,0), dl=r.byDay.reduce((a,x)=>a+(x.delivery||0),0);
@@ -1136,6 +1137,9 @@ async function vRel(v){
   }catch(e){ $("#rb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; } };
   $("#rf").onchange=load; $("#rt").onchange=load;
   v.addEventListener("click",e=>{ const b=e.target.closest("[data-gofe]"); if(!b) return; S.day=b.dataset.gofe; S.tab="fecho"; render(); });
+  const hi25=$("#himp25"); if(hi25) hi25.onclick=async()=>{ if(!confirmBox("Importar as vendas de 2025? Só se faz uma vez.")) return;
+    hi25.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{set:"2025"}}); hi25.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);
+      S.settings.hist25_done="1"; toast("2025 importado"); vRel(v); }catch(e){ toast(e.message); hi25.disabled=false; hi25.textContent="Continuar importação"; } };
   const hi=$("#himp"); if(hi) hi.onclick=async()=>{ if(!confirmBox("Importar as 780 vendas de janeiro a novembro? Só se faz uma vez.")) return;
     hi.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{}}); hi.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);
       S.settings.hist_done="1"; await boot(); toast("Histórico importado"); vRel(v); }catch(e){ toast(e.message); hi.disabled=false; hi.textContent="Continuar importação"; } };

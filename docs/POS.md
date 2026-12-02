@@ -98,3 +98,4 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
   - % de vendas com cliente identificado.
 - Tabela por período: novos (1.ª compra), clientes que voltaram, nº de vendas, valor de novos e de recorrentes, e vendas sem cliente.
 - Origem dos clientes novos: no histórico usa-se o local da 1.ª compra; nas vendas do POS, o campo `source`. Mostra também o top 10 de clientes.
+- Histórico 2025 (02/12): `functions/_lib/seed-history-2025.js` tem 1.118 vendas de 2025 (Notion), mais uma troca de 0 MT a 19/11/2026. A importação faz-se em Relatório → 'Importar 2025' (`POST /import/history {set:'2025'}`, com o progresso em `hist25_next`/`hist25_done`). No fim, corrige o transporte da venda de 23/11/2026 (100→200), como na folha.

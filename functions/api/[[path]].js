@@ -534,6 +534,47 @@ export async function onRequest(ctx) {
     const c = await db.prepare(`${CUST_STATS} WHERE c.phone=? GROUP BY c.id`).bind(ph).first();
     return json({ customer: c || null });
   }
+
+  if (path === "/customers/insights" && m === "GET") {
+    if (!mgr) return err("Só a gerência", 403);
+    const per = url.searchParams.get("per") === "week" ? "week" : "month";
+    const sales = (await db.prepare(`SELECT s.day, s.customer_id cid, s.subtotal, s.source, s.channel, c.source csrc FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.void=0 ORDER BY s.day, s.id`).all()).results;
+    const totalCust = (await db.prepare(`SELECT COUNT(*) n FROM customers`).first()).n;
+    const T = today();
+    const wk = d => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+    const key = d => per === "week" ? wk(d) : d.slice(0, 7);
+    const C = {}; // por cliente
+    const P = {}; // por período
+    const NEWSRC = {}; let anon = 0, anonV = 0;
+    const normSrc = x => { x = String(x || "").trim(); if (!x || x === "Histórico") return "Sem origem"; if (/insta/i.test(x)) return "Instagram"; if (/face/i.test(x)) return "Facebook"; if (/whats/i.test(x)) return "WhatsApp"; if (/habitual/i.test(x)) return "Cliente habitual"; if (/passou|loja/i.test(x)) return "Passou na loja"; if (/recom/i.test(x)) return "Recomendação"; return x; };
+    for (const r of sales) {
+      const k = key(r.day); const p = P[k] = P[k] || { k, sales: 0, value: 0, anon: 0, nw: 0, ret: 0, nwV: 0, retV: 0, cust: new Set() };
+      p.sales++; p.value += r.subtotal;
+      if (!r.cid) { p.anon++; anon++; anonV += r.subtotal; continue; }
+      let c = C[r.cid];
+      if (!c) { c = C[r.cid] = { first: r.day, fk: k, last: r.day, n: 0, v: 0, days: [] }; const src = r.source === "Histórico" ? ({ Loja: "Loja (histórico)", WhatsApp: "WhatsApp (histórico)", Delivery: "Delivery (histórico)", Evento: "Evento (histórico)" }[r.channel] || "Sem origem") : normSrc(r.source || r.csrc); NEWSRC[k] = NEWSRC[k] || {}; NEWSRC[k][src] = (NEWSRC[k][src] || 0) + 1; }
+      if (c.fk === k) { if (!p.cust.has(r.cid)) p.nw++; p.nwV += r.subtotal; } else { if (!p.cust.has(r.cid)) p.ret++; p.retV += r.subtotal; }
+      p.cust.add(r.cid); c.n++; c.v += r.subtotal; c.last = r.day; if (!c.days.includes(r.day)) c.days.push(r.day);
+    }
+    const cs = Object.values(C), buyers = cs.length;
+    const repeat = cs.filter(c => c.days.length >= 2).length;
+    const dd = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+    const gaps = cs.filter(c => c.days.length >= 2).map(c => dd(c.days[0], c.days[1])).sort((a, b) => a - b);
+    const minus = n => new Date(Date.parse(T) - n * 864e5).toISOString().slice(0, 10);
+    const active90 = cs.filter(c => c.last >= minus(90)).length;
+    const lapsed = cs.filter(c => c.days.length >= 2 && c.last < minus(90)).length;
+    const periods = Object.values(P).sort((a, b) => a.k < b.k ? 1 : -1).slice(0, per === "week" ? 16 : 13).map(p => ({ k: p.k, sales: p.sales, value: p.value, anon: p.anon, nw: p.nw, ret: p.ret, nwV: p.nwV, retV: p.retV, src: NEWSRC[p.k] || {} }));
+    const srcAll = {}; Object.values(NEWSRC).forEach(o => Object.entries(o).forEach(([a, b]) => srcAll[a] = (srcAll[a] || 0) + b));
+    const top = (await db.prepare(`${CUST_STATS} GROUP BY c.id HAVING n>0 ORDER BY total DESC LIMIT 10`).all()).results.map(x => ({ id: x.id, name: x.name, phone: x.phone, n: x.n, total: x.total, last: x.last }));
+    return json({
+      per, curK: key(T), prevK: per === "week" ? wk(minus(7)) : minus(+T.slice(8, 10)).slice(0, 7), totalCust, buyers, repeat, repeatPct: buyers ? Math.round(repeat * 100 / buyers) : 0,
+      avgSpend: buyers ? Math.round(cs.reduce((a, c) => a + c.v, 0) / buyers) : 0,
+      avgOrders: buyers ? Math.round(cs.reduce((a, c) => a + c.n, 0) / buyers * 10) / 10 : 0,
+      medGap: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null, active90, lapsed,
+      identPct: sales.length ? Math.round((sales.length - anon) * 100 / sales.length) : 0, anon, anonV,
+      periods, srcAll, top,
+    });
+  }
   if (path === "/customers" && m === "GET") {
     if (!mgr) return err("Só a gerência", 403);
     // liga vendas antigas com telefone a clientes

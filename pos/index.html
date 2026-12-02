@@ -798,16 +798,50 @@ function gastoModal(g,after){
 }
 
 /* ----- clientes ----- */
+
+const MES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+async function custInsights(el){
+  S.cper=S.cper||"month";
+  let r; try{ r=await api("/customers/insights?per="+S.cper); }catch(e){ el.innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
+  const lab=k=>S.cper==="week"?`sem. ${k.slice(8,10)}/${k.slice(5,7)}`:`${MES[+k.slice(5,7)-1]} ${k.slice(0,4)}`;
+  const cur=r.periods.find(p=>p.k===r.curK)||{nw:0,ret:0,src:{}}, prev=r.periods.find(p=>p.k===r.prevK)||{nw:0};
+  const delta=prev.nw?Math.round((cur.nw-prev.nw)*100/prev.nw):null;
+  const maxN=Math.max(1,...r.periods.map(p=>p.nw+p.ret));
+  const src=Object.entries(r.srcAll).sort((a,b)=>b[1]-a[1]); const srcT=src.reduce((a,x)=>a+x[1],0)||1;
+  const srcCur=Object.entries(cur.src||{}).sort((a,b)=>b[1]-a[1]);
+  el.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 class="mont" style="margin:0;font-size:13px;letter-spacing:.12em">INDICADORES DE CLIENTES</h3><div class="cats">${[["month","Por mês"],["week","Por semana"]].map(([k,l])=>`<button class="chip ${S.cper===k?"on":""}" data-cper="${k}">${l}</button>`).join("")}</div></div>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi" style="border-color:var(--ink)"><small>Clientes na base</small><b>${r.totalCust}</b><div class="small muted">${r.buyers} já compraram</div></div>
+      <div class="kpi"><small>Novos ${S.cper==="week"?"esta semana":"este mês"}</small><b>${cur.nw}</b><div class="small" style="color:${delta==null?"var(--muted)":delta>=0?"var(--grn)":"var(--red)"}">${delta==null?"—":(delta>=0?"▲ ":"▼ ")+Math.abs(delta)+"% vs "+(S.cper==="week"?"semana":"mês")+" anterior"}</div></div>
+      <div class="kpi"><small>Voltaram a comprar</small><b>${r.repeatPct}%</b><div class="small muted">${r.repeat} de ${r.buyers} clientes${r.medGap!=null?` · voltam em ~${r.medGap} dias`:""}</div></div>
+      <div class="kpi"><small>Gasto médio por cliente</small><b>${fmt(r.avgSpend)}</b><div class="small muted">${String(r.avgOrders).replace(".",",")} compras em média</div></div>
+      <div class="kpi"><small>Ativos (90 dias)</small><b>${r.active90}</b><div class="small muted">${r.lapsed} clientes fiéis sem comprar há +90 dias</div></div>
+      <div class="kpi"><small>Vendas com cliente</small><b>${r.identPct}%</b><div class="small muted">${r.anon} vendas sem nome/telefone</div></div></div>
+    <div class="card" style="overflow-x:auto;margin-top:12px"><table class="t"><tr><th>${S.cper==="week"?"Semana":"Mês"}</th><th>Novos</th><th>Voltaram</th><th style="min-width:160px"></th><th>Vendas</th><th>Valor · novos</th><th>Valor · recorrentes</th><th>Sem cliente</th></tr>
+      ${r.periods.map(p=>`<tr><td><b>${lab(p.k)}</b></td><td><b>${p.nw}</b></td><td>${p.ret}</td><td><div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:#eef0f3"><div style="width:${p.nw*100/maxN}%;background:var(--ink)"></div><div style="width:${p.ret*100/maxN}%;background:#2E7D4F"></div></div></td><td>${p.sales}</td><td class="fmt">${fmt(p.nwV)}</td><td class="fmt">${fmt(p.retV)}</td><td class="small muted">${p.anon}</td></tr>`).join("")}</table>
+      <p class="small muted" style="margin:8px 0 0">■ preto = clientes novos (1.ª compra) · <span style="color:#2E7D4F">■</span> verde = clientes que já tinham comprado antes. "Sem cliente" = vendas sem telefone, não contam.</p></div>
+    <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-start;margin-top:12px">
+      <div class="card" style="flex:1;min-width:280px"><b>De onde vêm os clientes novos</b>
+        ${src.map(([k,n])=>`<div style="margin-top:8px"><div class="row" style="justify-content:space-between"><span class="small">${esc(k)}</span><span class="small"><b>${n}</b> · ${Math.round(n*100/srcT)}%</span></div><div style="height:6px;background:#eef0f3;border-radius:3px"><div style="height:6px;width:${n*100/src[0][1]}%;background:var(--ink);border-radius:3px"></div></div></div>`).join("")||`<p class="small muted">Sem dados.</p>`}
+        ${srcCur.length?`<p class="small muted" style="margin-top:10px">${S.cper==="week"?"Esta semana":"Este mês"}: ${srcCur.map(([k,n])=>`${esc(k)} ${n}`).join(" · ")}</p>`:""}
+        <p class="small muted" style="margin-top:8px">No histórico (folha) não havia origem, por isso aparece o local da 1.ª compra. A partir de agora cada venda no POS regista a origem real (Instagram, Facebook, Recomendação…).</p></div>
+      <div class="card" style="flex:1;min-width:280px"><b>Top 10 clientes</b><table class="t" style="margin-top:6px">${r.top.map((c,i)=>`<tr data-tcid="${c.id}" style="cursor:pointer"><td class="small muted">${i+1}</td><td><b>${esc(c.name||"—")}</b><div class="small muted">+${esc(c.phone)}</div></td><td>${c.n}×</td><td class="fmt">${fmt(c.total)}</td></tr>`).join("")}</table></div></div>`;
+  $$("[data-cper]",el).forEach(b=>b.onclick=()=>{ S.cper=b.dataset.cper; custInsights(el); });
+  $$("[data-tcid]",el).forEach(t=>t.onclick=()=>custModal(+t.dataset.tcid,()=>custInsights(el)));
+}
 async function vClientes(v){
   S.cq=S.cq||""; S.cs=S.cs||"last";
   v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Clientes <span class="muted small" id="cnt"></span></h2>
     <div class="row"><button class="btn sec" id="exp">Exportar (Excel)</button><button class="btn" id="nc">+ Cliente</button></div></div>
+    <div id="cins" style="margin-top:12px"><p class="empty">A calcular indicadores…</p></div>
+    <div class="sec-h"><h3 class="mont">LISTA DE CLIENTES</h3></div>
     <div class="srch" style="margin-top:10px"><input id="cq" placeholder="Pesquisar nome, telefone ou Instagram" value="${esc(S.cq)}"><div class="cats">${[["last","Compra mais recente"],["total","Maior valor gasto"],["name","Nome A–Z"]].map(([k,l])=>`<button class="chip ${S.cs===k?"on":""}" data-s="${k}">${l}</button>`).join("")}</div></div>
     <div class="card" style="overflow-x:auto"><table class="t" id="ct"><tr><td class="muted">A carregar…</td></tr></table></div></div>`;
   const load=async()=>{ try{ const r=await api(`/customers?q=${encodeURIComponent(S.cq)}&sort=${S.cs}`); $("#cnt").textContent=`· ${r.total}`;
     $("#ct").innerHTML=`<tr><th>Nome</th><th>Telefone</th><th>Compras</th><th>Total gasto</th><th>Última compra</th></tr>`+(r.rows.map(c=>`<tr data-cid="${c.id}" style="cursor:pointer"><td><b>${esc(c.name||"—")}</b>${c.instagram?`<div class="small muted">@${esc(c.instagram.replace(/^@/,""))}</div>`:""}</td><td class="small">+${esc(c.phone)}</td><td>${c.n}</td><td class="fmt">${fmt(c.total)}</td><td class="small">${c.last?new Date(c.last).toLocaleDateString("pt-PT",{timeZone:"Africa/Maputo"}):"—"}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">Ainda sem clientes. Cada venda com telefone cria o cliente automaticamente.</td></tr>`);
     $$("[data-cid]").forEach(t=>t.onclick=()=>custModal(+t.dataset.cid,load));
   }catch(e){ $("#ct").innerHTML=`<tr><td class="muted">${esc(e.message)}</td></tr>`; } };
+  custInsights($("#cins"));
   let t; $("#cq").oninput=e=>{S.cq=e.target.value;clearTimeout(t);t=setTimeout(load,300);};
   $$("[data-s]").forEach(b=>b.onclick=()=>{S.cs=b.dataset.s;$$("[data-s]").forEach(x=>x.classList.toggle("on",x===b));load();});
   $("#nc").onclick=()=>custModal(null,load);

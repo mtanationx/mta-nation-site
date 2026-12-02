@@ -87,3 +87,14 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - Logística: campo ZAR (`logistics.zar`). O MZN é calculado a `settings.zar_rate` (3,5 por defeito), e o admin muda o câmbio USD/ZAR no botão 'Câmbio' do separador.
 - Logística: `supplier` (nome) + `supplier_url` (link clicável ↗). Os links escritos no campo do nome são movidos automaticamente para o link, e o nome passa a ser derivado do domínio.
 - Equipa: os utilizadores criados pela importação (`pin_hash LIKE 'hist-%'`, campo `hist`) ficam escondidos, com a ligação 'Mostrar'. As vendas deles continuam no Relatório.
+
+## Indicadores de clientes (02/12)
+- O separador Clientes tem, no topo, os indicadores calculados por `GET /customers/insights?per=month|week`:
+  - clientes na base e quantos já compraram;
+  - novos no mês ou semana atual, comparados com o período anterior;
+  - % que voltou a comprar e a mediana de dias até à 2.ª compra;
+  - gasto médio por cliente;
+  - clientes ativos nos últimos 90 dias e clientes fiéis parados;
+  - % de vendas com cliente identificado.
+- Tabela por período: novos (1.ª compra), clientes que voltaram, nº de vendas, valor de novos e de recorrentes, e vendas sem cliente.
+- Origem dos clientes novos: no histórico usa-se o local da 1.ª compra; nas vendas do POS, o campo `source`. Mostra também o top 10 de clientes.

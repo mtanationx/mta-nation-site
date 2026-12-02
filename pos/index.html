@@ -1203,7 +1203,19 @@ async function vCharts(el){
   const nwT=last12.reduce((a,x)=>a+x.nw,0), retT=last12.reduce((a,x)=>a+x.ret,0);
   const payT={}; last12.forEach(x=>PK.forEach(k=>payT[k]=(payT[k]||0)+(x.pay[k]||0))); const payAll=Object.values(payT).reduce((a,b)=>a+b,0)||1; const topPay=PK.slice().sort((a,b)=>payT[b]-payT[a])[0];
   const chT={}; last12.forEach(x=>CK.forEach(k=>chT[k]=(chT[k]||0)+(x.ch[k]||0))); const chAll=Object.values(chT).reduce((a,b)=>a+b,0)||1;
+  // acumulado comparável: só meses completos nos dois anos (o mês atual e meses sem registo ficam de fora em ambos)
+  const comp=m=>v(cy,m)!=null&&v(py,m)!=null;
+  const skip=MS.filter((_,i)=>i+1<cm&&!comp(i+1));
+  const cum=y=>{ let a=0; return MS.map((_,i)=>{ if(i+1>=cm) return null; if(comp(i+1)) a+=v(y,i+1); return a; }); };
+  const cumC=cum(cy), cumP=cum(py);
+  const nowC=cumC[cm-2]||0, sameP=cumP[cm-2]||0, cumPct=sameP?Math.round((nowC-sameP)*100/sameP):null;
+  const c0=chartSvg({type:"line",money:true,labels:MS,series:[{name:`${py} acumulado`,color:CHC.prev,values:cumP},{name:`${cy} acumulado`,color:CHC.s1,values:cumC}],extra:i=>{ const a=cumC[i], b=cumP[i]; return a!=null&&b?`<div style="opacity:.8">Diferença: <b>${a>=b?"+":"−"}${fmt(Math.abs(a-b))}</b> (${a>=b?"+":""}${Math.round((a-b)*100/b)}%)</div>`:""; }});
+  const years=[...new Set(M.map(x=>+x.k.slice(0,4)))].sort();
+  const tot=y=>M.filter(x=>x.k.startsWith(y+"-")).reduce((a,x)=>a+x.v,0);
+  const c00=chartSvg({type:"bar",money:true,h:200,labels:years.map(y=>y===cy?`${y} (até hoje)`:String(y)),series:[{name:"Total do ano",color:CHC.s1,values:years.map(tot)}]});
   el.innerHTML=
+    card(`Crescimento anual · acumulado ${py} vs ${cy}`, cumPct!=null?`Jan–${MS[cm-2]}: <b>${fmt(nowC)}</b> vs ${fmt(sameP)} · <b style="color:${cumPct>=0?"var(--grn)":"var(--red)"}">${cumPct>=0?"+":""}${cumPct}%</b>`:"", c0, `Soma das vendas (peças) mês a mês desde janeiro. Se a linha azul está acima da cinzenta, o ano está a correr melhor que o anterior. Para ser uma comparação justa, os meses sem registo completo em algum dos anos ficam de fora nos dois${skip.length?` (${skip.join(", ")})`:""}, e o mês atual entra quando terminar.`)+
+    card("Total por ano", "", c00, `Total registado de cada ano. ${cy} ainda não terminou${incList.length||skip.length?" e tem meses sem registo completo":""} — usa o gráfico acima para comparar.`)+
     card(`Vendas por mês · ${py} vs ${cy}`, yoy!=null?`${cy} até ${MS[lastM-1]} (meses comparáveis): <b style="color:${yoy>=0?"var(--grn)":"var(--red)"}">${yoy>=0?"+":""}${yoy}%</b> vs ${py}`:"", c1, `Valor das peças (sem transporte). Ficam de fora o mês atual (ainda a decorrer) e meses com registos incompletos${incList.length?` (${incList.join(", ")})`:""}; meses sem registo aparecem em falta.`)+
     card(`Crescimento vs mesmo mês de ${py}`, "", c2, `Azul = cresceu, laranja = caiu. Só meses completos nos dois anos.`)+
     card("Nº de vendas por mês", l12.k?`${lab(l12)}: <b>${l12.n}</b>${l12p.n?` (${l12.n>=l12p.n?"+":""}${Math.round((l12.n-l12p.n)*100/l12p.n)}%)`:""}`:"", c3)+card("Ticket médio por mês", l12.n?`${lab(l12)}: <b>${fmt(Math.round(l12.v/l12.n))}</b>`:"", c4, "Valor médio de cada venda (peças). Sobe quando se vendem conjuntos/peças caras ou várias peças por cliente.")+

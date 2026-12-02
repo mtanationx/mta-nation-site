@@ -102,7 +102,7 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 
 ## Relatório → Gráficos (02/12)
 - O separador Relatório tem dois sub-separadores, Resumo e Gráficos. Os gráficos usam `GET /report/charts`, que devolve agregados por mês (valor, transporte, nº de vendas, clientes novos e recorrentes, pagamento, local, dias com vendas) e por dia da semana.
-- São gráficos SVG feitos à mão, com tooltip ao passar o rato ou ao tocar:
+- São gráficos SVG feitos à mão, com tooltip ao passar o rato ou ao tocar (o primeiro é o crescimento anual acumulado, só com os meses completos nos dois anos, seguido do total por ano):
   - vendas por mês, ano contra ano, e o crescimento % face ao mesmo mês;
   - nº de vendas e ticket médio;
   - clientes novos contra recorrentes;

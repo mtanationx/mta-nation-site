@@ -205,7 +205,8 @@ function render(){
   const admin=S.user.role==="admin";
   const mgr=admin||S.user.role==="manager";
   if(S.tab==="ponto"){ S.tab="equipa"; S.esub="ponto"; }
-  const tabs=[["vender","Vender"],["fecho","Fecho"],["entregas","Entregas"]].concat(mgr?[["caixa","Caixa"],["clientes","Clientes"],["campanhas","Marketing"]]:[],[["stock","Stock"]],mgr?[["logistica","Logística"],["gastos","Givings"]]:[],admin?[["relatorio","Relatório"]]:[],mgr?[["equipa","Equipa"]]:[]);
+  if(S.tab==="clientes"){ S.tab="campanhas"; S.mk="cli"; }
+  const tabs=[["vender","Vender"],["fecho","Fecho"],["entregas","Entregas"]].concat(mgr?[["caixa","Caixa"],["campanhas","Marketing"]]:[],[["stock","Stock"]],mgr?[["logistica","Logística"],["gastos","Givings"]]:[],admin?[["relatorio","Relatório"]]:[],mgr?[["equipa","Equipa"]]:[]);
   app.innerHTML=`<div class="top"><span class="lg">MTA POS</span><div class="nav">${tabs.map(([k,l])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}">${l}</button>`).join("")}</div>
     <div class="who"><button id="clk" title="Marcar entrada/saída">🕘 Ponto</button><span>${esc(S.user.name)}</span><button id="out">Sair</button></div></div><div id="view"></div>`;
   $$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;render();});
@@ -868,9 +869,10 @@ async function custModal(id,after){
 
 /* ----- campanhas ----- */
 async function vCampanhas(v){
-  S.mk=S.mk||"ads";
-  v.innerHTML=`<div class="wrap"><div class="cats" style="margin-bottom:12px"><button class="chip ${S.mk==="ads"?"on":""}" data-mk="ads">Anúncios Meta</button><button class="chip ${S.mk==="msg"?"on":""}" data-mk="msg">Mensagens WhatsApp</button><button class="chip ${S.mk==="rev"?"on":""}" data-mk="rev">Avaliações</button></div><div id="mkb"></div></div>`;
+  S.mk=S.mk||"cli";
+  v.innerHTML=`<div class="wrap"><div class="cats" style="margin-bottom:12px"><button class="chip ${S.mk==="cli"?"on":""}" data-mk="cli">Clientes</button><button class="chip ${S.mk==="ads"?"on":""}" data-mk="ads">Anúncios Meta</button><button class="chip ${S.mk==="msg"?"on":""}" data-mk="msg">Mensagens WhatsApp</button><button class="chip ${S.mk==="rev"?"on":""}" data-mk="rev">Avaliações</button></div><div id="mkb"></div></div>`;
   $$("[data-mk]").forEach(b=>b.onclick=()=>{S.mk=b.dataset.mk;vCampanhas(v);});
+  if(S.mk==="cli"){ const r=vClientes($("#mkb")); const w=$("#mkb .wrap"); if(w) w.style.padding="0"; return r; }
   if(S.mk==="ads") return vAds($("#mkb"));
   if(S.mk==="rev") return vRevs($("#mkb"));
   return vMsgs($("#mkb"));

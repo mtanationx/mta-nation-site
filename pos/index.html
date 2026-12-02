@@ -1118,11 +1118,110 @@ function vStock(v){
 }
 
 /* ----- relatório ----- */
+/* ----- gráficos (Relatório) ----- */
+const CHC={s1:"#257de0",s2:"#f47230",s3:"#00b894",s4:"#f2a600",s5:"#ee7fac",prev:"#b8bec8",grid:"#e8eaee",txt:"#5b6270"};
+const kfmt=n=>{ n=+n||0; const a=Math.abs(n); const d=(x,u)=>(Number.isInteger(x)?String(x):x.toFixed(1).replace(".",","))+u; return a>=1e6?d(Math.round(n/1e5)/10,"M"):a>=1e3?d(a>=1e4?Math.round(n/1e3):Math.round(n/100)/10,"k"):String(Math.round(n)); };
+function niceMax(v){ if(v<=0) return 4; const st=v/4, p=Math.pow(10,Math.floor(Math.log10(st))), f=st/p; return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p*4; }
+function chartSvg(o){ // o: {labels, series:[{name,color,values}], type:"bar"|"line", stacked, pct, money, h, labelEvery}
+  const W=720,H=o.h||240,L=46,R=10,T=14,B=34, iw=W-L-R, ih=H-T-B, n=o.labels.length;
+  const ser=o.series;
+  let max;
+  if(o.pct) max=100; else if(o.stacked) max=niceMax(Math.max(1,...o.labels.map((_,i)=>ser.reduce((a,s)=>a+(s.values[i]||0),0))));
+  else max=niceMax(Math.max(1,...ser.flatMap(s=>s.values.filter(v=>v!=null))));
+  const y=v=>T+ih-(v/max)*ih, bw=iw/n;
+  let g=""; for(let t=0;t<=4;t++){ const v=max*t/4, yy=y(v); g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="${CHC.grid}" stroke-width="1"/><text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="${CHC.txt}">${o.pct?Math.round(v)+"%":kfmt(v)}</text>`; }
+  const every=o.labelEvery||Math.ceil(n/12);
+  o.labels.forEach((l,i)=>{ if(i%every===0||i===n-1) g+=`<text x="${L+bw*i+bw/2}" y="${H-12}" text-anchor="middle" font-size="11" fill="${CHC.txt}">${esc(l)}</text>`; });
+  const tipOf=i=>{ const tot=ser.reduce((a,s)=>a+(s.values[i]||0),0); return `<b>${esc(o.full?o.full[i]:o.labels[i])}</b>`+ser.map(s=>s.values[i]==null?"":`<div><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${s.color};margin-right:6px"></span>${esc(s.name)}: <b>${o.money?fmt(s.values[i]):Math.round(s.values[i]).toLocaleString("pt-PT")}${o.pct&&tot?` · ${Math.round(s.values[i]*100/tot)}%`:""}</b></div>`).join("")+(o.extra?o.extra(i):""); };
+  let marks="";
+  if(o.type==="line"){
+    ser.forEach(s=>{ let d="",pen=false; s.values.forEach((v,i)=>{ if(v==null){pen=false;return;} const xx=L+bw*i+bw/2, yy=y(v); d+=(pen?"L":"M")+xx+" "+yy; pen=true; });
+      marks+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+      s.values.forEach((v,i)=>{ if(v!=null) marks+=`<circle cx="${L+bw*i+bw/2}" cy="${y(v)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="2"/>`; }); });
+  }else{
+    const gw=Math.min(bw*0.7,46);
+    o.labels.forEach((_,i)=>{ const tot=ser.reduce((a,s)=>a+(s.values[i]||0),0);
+      if(o.stacked){ let acc=0; ser.forEach((s,j)=>{ let v=s.values[i]||0; if(o.pct) v=tot?v*100/tot:0; if(!v) return; const y0=y(acc), y1=y(acc+v); acc+=v; const top=j===ser.length-1||ser.slice(j+1).every(z=>!(z.values[i]));
+          marks+=`<rect x="${L+bw*i+(bw-gw)/2}" y="${y1+1}" width="${gw}" height="${Math.max(0,y0-y1-2)}" rx="${top?3:0}" fill="${s.color}"/>`; }); }
+      else{ const k=ser.length, w=gw/k; ser.forEach((s,j)=>{ const v=s.values[i]; if(v==null) return; const yy=y(Math.max(0,v)); marks+=`<rect x="${L+bw*i+(bw-gw)/2+w*j+1}" y="${yy}" width="${Math.max(1,w-2)}" height="${Math.max(0,T+ih-yy)}" rx="3" fill="${(s.colorOf&&s.colorOf(v,i))||s.color}"/>`; }); }
+    });
+  }
+  let hits=""; o.labels.forEach((_,i)=>{ hits+=`<rect class="chit" data-tip="${encodeURIComponent(tipOf(i))}" x="${L+bw*i}" y="${T}" width="${bw}" height="${ih}" fill="transparent"/>`; });
+  const legend=ser.length>1?`<div class="row" style="gap:14px;flex-wrap:wrap;margin-top:6px">${ser.map(s=>`<span class="small" style="color:${CHC.txt}"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${s.color};margin-right:6px;vertical-align:-1px"></span>${esc(s.name)}</span>`).join("")}</div>`:"";
+  return `<div class="chw" style="position:relative"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${g}${marks}${hits}</svg></div>${legend}`;
+}
+function wireTips(root){
+  let tip=$("#ctip"); if(!tip){ tip=document.createElement("div"); tip.id="ctip"; tip.style.cssText="position:fixed;z-index:99;pointer-events:none;background:#14181f;color:#fff;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.5;display:none;max-width:240px;box-shadow:0 4px 14px rgba(0,0,0,.2)"; document.body.appendChild(tip); }
+  const show=(e,el)=>{ tip.innerHTML=decodeURIComponent(el.dataset.tip); tip.style.display="block"; const x=(e.touches?e.touches[0].clientX:e.clientX), yv=(e.touches?e.touches[0].clientY:e.clientY); tip.style.left=Math.min(window.innerWidth-250,x+14)+"px"; tip.style.top=(yv+14)+"px"; };
+  $$(".chit",root).forEach(r=>{ r.addEventListener("mousemove",e=>show(e,r)); r.addEventListener("touchstart",e=>show(e,r),{passive:true}); r.addEventListener("mouseleave",()=>tip.style.display="none"); });
+  root.addEventListener("touchend",()=>setTimeout(()=>tip.style.display="none",1800));
+}
+async function vCharts(el){
+  el.innerHTML=`<p class="empty">A preparar gráficos…</p>`;
+  let r; try{ r=await api("/report/charts"); }catch(e){ el.innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
+  const M=r.months, by={}; M.forEach(x=>by[x.k]=x);
+  const cy=+r.today.slice(0,4), py=cy-1, cm=+r.today.slice(5,7);
+  const mk=(y,m)=>`${y}-${String(m).padStart(2,"0")}`;
+  const MS=MES.map(x=>x[0].toUpperCase()+x.slice(1));
+  const curK=mk(cy,cm), inc=x=>x.k===curK||x.days<8; // mês atual ou com poucos dias registados = incompleto
+  const v=(y,m)=>{ const x=by[mk(y,m)]; return x&&!inc(x)?x.v:null; };
+  const incList=M.filter(x=>x.k!==curK&&x.days<8).map(x=>MES[+x.k.slice(5,7)-1]+" "+x.k.slice(0,4));
+  // YTD (meses completos com dados nos dois anos, até ao mês atual)
+  let ytdC=0,ytdP=0,lastM=0; for(let m=1;m<=12;m++){ const a=v(cy,m), b=v(py,m); if(a!=null&&b!=null){ ytdC+=a; ytdP+=b; lastM=m; } }
+  const yoy=ytdP?Math.round((ytdC-ytdP)*100/ytdP):null;
+  const last12=M.filter(x=>x.k<curK&&!inc(x)).slice(-12); // últimos 12 meses completos
+  const lab=x=>MS[+x.k.slice(5,7)-1]+" "+x.k.slice(2,4);
+  const card=(t,take,body,note)=>`<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><b>${t}</b>${take?`<span class="small" style="color:${CHC.txt}">${take}</span>`:""}</div><div style="margin-top:8px">${body}</div>${note?`<p class="small muted" style="margin:6px 0 0">${note}</p>`:""}</div>`;
+  // 1. ano vs ano
+  const c1=chartSvg({type:"line",money:true,labels:MS,full:MS.map(m=>m),series:[{name:String(py),color:CHC.prev,values:MS.map((_,i)=>v(py,i+1))},{name:String(cy),color:CHC.s1,values:MS.map((_,i)=>v(cy,i+1))}]});
+  // 2. crescimento vs ano anterior
+  const gr=MS.map((_,i)=>{ const a=v(cy,i+1), b=v(py,i+1); return a!=null&&b?Math.round((a-b)*100/b):null; });
+  const grMax=Math.max(10,...gr.filter(x=>x!=null).map(Math.abs));
+  const c2=(()=>{ const W=720,H=200,L=46,R=10,T=12,B=30,iw=W-L-R,ih=H-T-B,bw=iw/12,mx=niceMax(grMax),y0=T+ih/2,sc=v=>y0-(v/mx)*(ih/2);
+    let g=""; [-mx,-mx/2,0,mx/2,mx].forEach(t=>{ g+=`<line x1="${L}" x2="${W-R}" y1="${sc(t)}" y2="${sc(t)}" stroke="${t===0?"#aeb4be":CHC.grid}"/><text x="${L-6}" y="${sc(t)+4}" text-anchor="end" font-size="11" fill="${CHC.txt}">${t>0?"+":""}${Math.round(t)}%</text>`; });
+    MS.forEach((m,i)=>{ g+=`<text x="${L+bw*i+bw/2}" y="${H-10}" text-anchor="middle" font-size="11" fill="${CHC.txt}">${m}</text>`; const val=gr[i]; if(val==null) return; const yy=sc(Math.max(0,val)), hh=Math.abs(sc(val)-y0);
+      g+=`<rect x="${L+bw*i+bw*0.2}" y="${val>=0?yy:y0}" width="${bw*0.6}" height="${Math.max(1,hh)}" rx="3" fill="${val>=0?CHC.s1:CHC.s2}"/><text x="${L+bw*i+bw/2}" y="${val>=0?yy-4:y0+hh+12}" text-anchor="middle" font-size="11" font-weight="600" fill="#14181f">${val>0?"+":""}${val}%</text>`;
+      g+=`<rect class="chit" data-tip="${encodeURIComponent(`<b>${m}</b><div>${cy}: ${fmt(v(cy,i+1))}</div><div>${py}: ${fmt(v(py,i+1))}</div><div>Variação: <b>${val>0?"+":""}${val}%</b></div>`)}" x="${L+bw*i}" y="${T}" width="${bw}" height="${ih}" fill="transparent"/>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${g}</svg>`; })();
+  // 3. nº vendas e ticket
+  const c3=chartSvg({type:"bar",labels:last12.map(lab),series:[{name:"Nº de vendas",color:CHC.s1,values:last12.map(x=>x.n)}]});
+  const c4=chartSvg({type:"line",money:true,labels:last12.map(lab),series:[{name:"Ticket médio",color:CHC.s1,values:last12.map(x=>x.n?Math.round(x.v/x.n):null)}]});
+  // 5. clientes
+  const c5=chartSvg({type:"bar",stacked:true,labels:last12.map(lab),series:[{name:"Clientes novos",color:CHC.s1,values:last12.map(x=>x.nw)},{name:"Voltaram a comprar",color:CHC.s3,values:last12.map(x=>x.ret)}],extra:i=>`<div style="opacity:.7">${last12[i].anon} vendas sem telefone</div>`});
+  // 6. pagamentos
+  const PK=["e-Mola","M-Pesa","POS","Cash","Bancos/outros"], PC=[CHC.s1,CHC.s2,CHC.s3,CHC.s4,CHC.s5];
+  const c6=chartSvg({type:"bar",stacked:true,pct:true,money:true,labels:last12.map(lab),series:PK.map((k,j)=>({name:k,color:PC[j],values:last12.map(x=>x.pay[k]||0)}))});
+  // 7. canal
+  const CK=["Loja","Delivery","WhatsApp","Evento"];
+  const c7=chartSvg({type:"bar",stacked:true,pct:true,money:true,labels:last12.map(lab),series:CK.map((k,j)=>({name:k,color:PC[j],values:last12.map(x=>x.ch[k]||0)}))});
+  // 8. dia da semana
+  const WDN=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
+  const wdAvg=r.weekday.map(w=>w.days?Math.round(w.v/w.days):0), best=wdAvg.indexOf(Math.max(...wdAvg)), worst=wdAvg.indexOf(Math.min(...wdAvg.filter(x=>x>0)));
+  const c8=chartSvg({type:"bar",money:true,labels:WDN,series:[{name:"Média por dia",color:CHC.s1,values:wdAvg}],extra:i=>`<div style="opacity:.7">${r.weekday[i].days} dias com vendas · ${r.weekday[i].n} vendas</div>`});
+  // takeaways
+  const l12=last12[last12.length-1]||{}, l12p=last12[last12.length-2]||{};
+  const nwT=last12.reduce((a,x)=>a+x.nw,0), retT=last12.reduce((a,x)=>a+x.ret,0);
+  const payT={}; last12.forEach(x=>PK.forEach(k=>payT[k]=(payT[k]||0)+(x.pay[k]||0))); const payAll=Object.values(payT).reduce((a,b)=>a+b,0)||1; const topPay=PK.slice().sort((a,b)=>payT[b]-payT[a])[0];
+  const chT={}; last12.forEach(x=>CK.forEach(k=>chT[k]=(chT[k]||0)+(x.ch[k]||0))); const chAll=Object.values(chT).reduce((a,b)=>a+b,0)||1;
+  el.innerHTML=
+    card(`Vendas por mês · ${py} vs ${cy}`, yoy!=null?`${cy} até ${MS[lastM-1]} (meses comparáveis): <b style="color:${yoy>=0?"var(--grn)":"var(--red)"}">${yoy>=0?"+":""}${yoy}%</b> vs ${py}`:"", c1, `Valor das peças (sem transporte). Ficam de fora o mês atual (ainda a decorrer) e meses com registos incompletos${incList.length?` (${incList.join(", ")})`:""}; meses sem registo aparecem em falta.`)+
+    card(`Crescimento vs mesmo mês de ${py}`, "", c2, `Azul = cresceu, laranja = caiu. Só meses completos nos dois anos.`)+
+    card("Nº de vendas por mês", l12.k?`${lab(l12)}: <b>${l12.n}</b>${l12p.n?` (${l12.n>=l12p.n?"+":""}${Math.round((l12.n-l12p.n)*100/l12p.n)}%)`:""}`:"", c3)+card("Ticket médio por mês", l12.n?`${lab(l12)}: <b>${fmt(Math.round(l12.v/l12.n))}</b>`:"", c4, "Valor médio de cada venda (peças). Sobe quando se vendem conjuntos/peças caras ou várias peças por cliente.")+
+    card("Clientes novos vs clientes que voltaram", `Últimos 12 meses: <b>${nwT}</b> novos · <b>${retT}</b> voltaram (${nwT+retT?Math.round(retT*100/(nwT+retT)):0}%)`, c5, "Só conta vendas com telefone. Quanto maior a parte verde, mais fiéis os clientes.")+
+    card("Forma de pagamento (% do valor)", `12 meses: ${topPay} ${Math.round(payT[topPay]*100/payAll)}% do valor`, c6, "Ajuda a decidir em que contas/carteiras concentrar e onde se perde mais em taxas. Vendas com dois pagamentos contam pelo primeiro.")+
+    card("Onde se vende (% do valor)", `12 meses: Delivery ${Math.round((chT.Delivery||0)*100/chAll)}% · WhatsApp ${Math.round((chT.WhatsApp||0)*100/chAll)}%`, c7, "No histórico só havia Loja e Delivery (e alguns WhatsApp/Evento em 2026).")+
+    card("Média de vendas por dia da semana", wdAvg[best]?`Melhor: <b>${WDN[best]}</b> (${fmt(wdAvg[best])}/dia) · mais fraco: <b>${WDN[worst]}</b> (${fmt(wdAvg[worst])}/dia)`:"", c8, "Média do valor vendido nos dias em que houve vendas. Útil para horários da equipa e dias de campanha.");
+  wireTips(el);
+}
+
 const COMM_DEFAULT=3; // % para vendedoras sem comissão definida em Equipa
 const commPct=u=>!u||+u.commission<0?0:+u.commission>0?+u.commission:(u.role==="seller"?COMM_DEFAULT:0); // -1 = sem comissão
 async function vRel(v){
   const to=S.today, d=new Date(Date.parse(to)-6*864e5).toISOString().slice(0,10);
-  v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
+  S.rsub=S.rsub||"resumo";
+  if(S.rsub==="graf"){ v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><div class="cats"><button class="chip" data-rsub="resumo">Resumo</button><button class="chip on" data-rsub="graf">Gráficos</button></div></div><div id="gch"></div></div>`;
+    $$("[data-rsub]",v).forEach(b=>b.onclick=()=>{S.rsub=b.dataset.rsub;vRel(v);}); vCharts($("#gch",v)); return; }
+  v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><div class="cats"><button class="chip on" data-rsub="resumo">Resumo</button><button class="chip" data-rsub="graf">Gráficos</button></div><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
     ${S.user.role==="admin"&&!(S.settings||{}).hist_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas Jan–Nov 2026</b><div class="small muted">780 vendas da Google Sheet. Entram no relatório e nas comissões; não mexem no stock, na caixa nem nos nº de recibo.</div></div><button class="btn" id="himp">Importar histórico</button></div>`:""}
     ${S.user.role==="admin"&&(S.settings||{}).hist_done&&!(S.settings||{}).hist25_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas 2025</b><div class="small muted">1.118 vendas de 2025 (Notion) + 1 troca de 19/11/2026 e a correção do transporte de 23/11/2026. Não mexem no stock, na caixa nem nos recibos.</div></div><button class="btn" id="himp25">Importar 2025</button></div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[["hoje","Hoje"],["sem","Esta semana"],["mes","Este mês"],["mesp","Mês passado"]].map(([k,l])=>`<button class="chip" data-rp="${k}">${l}</button>`).join("")}</div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
@@ -1136,6 +1235,7 @@ async function vRel(v){
       ${r.posSales&&r.posSales.length&&r.byDay.some(x=>x.day<"2026-12-01")?`<div class="sec-h"><h3 class="mont">REGISTADAS NO POS</h3><span class="small muted">vendas feitas no POS neste período (não vêm da folha)</span></div><table class="t"><tr><th>Dia</th><th>Hora</th><th>Artigos</th><th>Valor</th><th>Transp.</th><th>Vendedor</th><th></th></tr>${r.posSales.map(x=>`<tr><td>${dmy(x.day)}</td><td>${hm(x.ts)}</td><td>${esc(x.items||"")}</td><td class="fmt">${fmt(x.subtotal)}</td><td class="fmt">${fmt(x.delivery)}</td><td>${esc(x.seller)}</td><td><button class="chip" data-gofe="${x.day}">Abrir no Fecho</button></td></tr>`).join("")}</table>`:""}</div>`;
   }catch(e){ $("#rb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; } };
   $("#rf").onchange=load; $("#rt").onchange=load;
+  $$("[data-rsub]",v).forEach(b=>b.onclick=()=>{S.rsub=b.dataset.rsub;vRel(v);});
   v.addEventListener("click",e=>{ const b=e.target.closest("[data-gofe]"); if(!b) return; S.day=b.dataset.gofe; S.tab="fecho"; render(); });
   const hi25=$("#himp25"); if(hi25) hi25.onclick=async()=>{ if(!confirmBox("Importar as vendas de 2025? Só se faz uma vez.")) return;
     hi25.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{set:"2025"}}); hi25.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);

@@ -1101,6 +1101,25 @@ export async function onRequest(ctx) {
   }
 
   // Relatório por período (admin)
+
+  if (path === "/report/charts" && m === "GET") {
+    if (!admin) return err("Só o admin", 403);
+    const rows = (await db.prepare(`SELECT day, subtotal, delivery, payment, channel, customer_id cid FROM sales WHERE void=0 ORDER BY day, id`).all()).results;
+    const M = {}, seen = {}, WD = [0, 0, 0, 0, 0, 0, 0].map(() => ({ v: 0, n: 0, days: new Set() }));
+    const payK = p => { const f = String(p || "").split("+")[0].trim(); if (/mola/i.test(f)) return "e-Mola"; if (/pesa/i.test(f)) return "M-Pesa"; if (/^pos$/i.test(f)) return "POS"; if (/cash/i.test(f)) return "Cash"; return f && f !== "—" ? "Bancos/outros" : "Bancos/outros"; };
+    const chK = c => ({ Loja: "Loja", Delivery: "Delivery", WhatsApp: "WhatsApp", Evento: "Evento" }[c] || "Loja");
+    for (const r of rows) {
+      const k = r.day.slice(0, 7); const x = M[k] = M[k] || { k, v: 0, dl: 0, n: 0, nw: 0, ret: 0, anon: 0, pay: {}, ch: {}, days: new Set(), cs: new Set() };
+      x.v += r.subtotal; x.dl += r.delivery || 0; x.n++; x.days.add(r.day);
+      const pk = payK(r.payment); x.pay[pk] = (x.pay[pk] || 0) + r.subtotal;
+      const ck = chK(r.channel); x.ch[ck] = (x.ch[ck] || 0) + r.subtotal;
+      if (r.cid) { if (!x.cs.has(r.cid)) { x.cs.add(r.cid); if (!seen[r.cid]) { seen[r.cid] = k; x.nw++; } else if (seen[r.cid] !== k) x.ret++; } } else x.anon++;
+      const wd = (new Date(r.day + "T12:00:00Z").getUTCDay() + 6) % 7; WD[wd].v += r.subtotal; WD[wd].n++; WD[wd].days.add(r.day);
+    }
+    const months = Object.values(M).sort((a, b) => a.k < b.k ? -1 : 1).map(x => ({ k: x.k, v: x.v, dl: x.dl, n: x.n, nw: x.nw, ret: x.ret, anon: x.anon, pay: x.pay, ch: x.ch, days: x.days.size }));
+    const weekday = WD.map((w, i) => ({ i, v: w.v, n: w.n, days: w.days.size }));
+    return json({ months, weekday, today: today() });
+  }
   if (path === "/report" && m === "GET") {
     if (!admin) return err("Só o admin", 403);
     const from = url.searchParams.get("from") || today(), to = url.searchParams.get("to") || today();

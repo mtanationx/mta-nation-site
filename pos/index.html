@@ -320,7 +320,7 @@ async function checkout(){
   const admin=S.user.role==="admin"||S.user.role==="manager";
   let camps=[]; try{ camps=(await api("/campaigns/active")).rows; }catch(e){}
   const sub=cartTotal(), disc=S.disc||0;
-  const f={channel:"Loja",payment:"",delivery:0,customer:"",phone:"",notes:"",user_id:S.user.id,src:""};
+  const f={channel:"Loja",payment:"",delivery:0,customer:"",phone:"",notes:"",user_id:S.user.id,src:"",day:S.today};
   const m=document.createElement("div"); m.className="mod";
   const draw=()=>{
     m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Finalizar venda</h2><button class="qbtn" data-x>✕</button></div>
@@ -329,17 +329,19 @@ async function checkout(){
       <label class="l">Meio de pagamento</label><div class="pay">${PAYS.map(c=>`<button class="opt ${f.payment===c?"on":""}" data-py="${c}">${c}</button>`).join("")}</div>
       <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Transporte (MT)</label><div class="row" style="gap:6px"><input class="f" id="dl" inputmode="numeric" value="${f.delivery||""}" placeholder="0" style="flex:1">${f.channel==="Delivery"?`<button class="btn sec" id="dlq" title="Calcular pela distância">📍</button>`:""}</div>${f.dlv?`<p class="small muted" style="margin:4px 0 0">${esc(f.dlv.address||"")} · ${kmf(f.dlv.km)}</p>`:""}</div>
       ${admin?`<div style="flex:1"><label class="l">Vendido por</label><select class="f" id="us">${S.users.filter(u=>u.active).map(u=>`<option value="${u.id}" ${u.id===f.user_id?"selected":""}>${esc(u.name)}</option>`).join("")}</select></div>`:""}</div>
+      ${admin?`<div class="row" style="gap:10px;align-items:flex-end"><div style="flex:1"><label class="l">Data da venda</label><input class="f" type="date" id="sdy" value="${f.day}" max="${S.today}"></div><div style="flex:1">${f.day!==S.today?`<p class="small" style="margin:0 0 10px;color:#8a6d00;font-weight:600">⚠️ Venda de ${dmy(f.day)} — entra no fecho desse dia</p>`:`<p class="small muted" style="margin:0 0 10px">Para lançar vendas de um dia anterior, muda a data.</p>`}</div></div>`:""}
       <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Nome do cliente</label><input class="f" id="cn" value="${esc(f.customer)}"></div><div style="flex:1"><label class="l">Telefone</label><input class="f" id="cp" inputmode="tel" value="${esc(f.phone)}" placeholder="84 000 0000"><p class="small" id="cperr" style="color:var(--red);font-weight:600;margin:6px 0 0"></p></div></div>
       <p class="small" id="cinfo" style="margin:6px 0 0;color:var(--grn);font-weight:600"></p>
       <label class="l">Observações</label><input class="f" id="nt" value="${esc(f.notes)}">
       <div class="tot"><span>Total a pagar</span><span id="tp">${fmt(sub+(+f.delivery||0))}</span></div>
       <button class="btn grn" id="go" style="width:100%" ${f.payment&&f.src?"":"disabled"}>${!f.src?"Escolhe de onde veio o cliente":!f.payment?"Escolhe o meio de pagamento":"Confirmar venda"}</button></div>`;
-    const keep=()=>{f.delivery=+($("#dl",m).value.replace(/\D/g,""))||0;f.customer=$("#cn",m).value;f.phone=$("#cp",m).value;f.notes=$("#nt",m).value;const us=$("#us",m);if(us)f.user_id=+us.value;};
+    const keep=()=>{f.delivery=+($("#dl",m).value.replace(/\D/g,""))||0;f.customer=$("#cn",m).value;f.phone=$("#cp",m).value;f.notes=$("#nt",m).value;const us=$("#us",m);if(us)f.user_id=+us.value;const sd=$("#sdy",m);if(sd&&/^\d{4}-\d{2}-\d{2}$/.test(sd.value)&&sd.value<=S.today)f.day=sd.value;};
     $("[data-x]",m).onclick=()=>m.remove();
     $$("[data-ch]",m).forEach(b=>b.onclick=()=>{keep();f.channel=b.dataset.ch;draw();});
     $$("[data-py]",m).forEach(b=>b.onclick=()=>{keep();f.payment=b.dataset.py;draw();});
     $$("[data-src]",m).forEach(b=>b.onclick=()=>{keep();f.src=b.dataset.src;draw();});
     $("#dl",m).oninput=()=>{keep();$("#tp",m).textContent=fmt(sub+(f.delivery||0));};
+    const sdy=$("#sdy",m); if(sdy) sdy.onchange=()=>{ keep(); draw(); };
     const dlq=$("#dlq",m); if(dlq) dlq.onclick=()=>{ keep(); quoteModal({address:f.dlv?f.dlv.address:"",lat:f.dlv&&f.dlv.lat,lng:f.dlv&&f.dlv.lng,onUse:q=>{ f.dlv=q; f.delivery=q.fee; draw(); }}); };
     ["#cn","#nt"].forEach(x=>$(x,m).oninput=keep);
     const phv=()=>{ const c=phoneCheck($("#cp",m).value); $("#cperr",m).textContent=c.ok?"":c.msg; $("#cp",m).style.borderColor=c.ok?"":"var(--red)"; return c; };
@@ -360,7 +362,7 @@ async function checkout(){
 }
 function receipt(s){
   const lines=s.items.map(i=>`• ${i.qty>1?i.qty+"x ":""}${itemLabel(i)} — ${fmt(i.unit_price*i.qty)}`);
-  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(S.today)} ${hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
+  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(s.day||S.today)}${s.day&&s.day!==S.today?"":" "+hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
 }
 function done(m,s){
   const ph=waNum(s.phone);

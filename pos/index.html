@@ -295,7 +295,7 @@ function drawCart(){
   const c=$("#cart"); if(!c) return;
   const gross=cartGross(), sub=cartTotal(), n=S.cart.reduce((a,i)=>a+i.qty,0);
   const cb=$("#cbar"); cb.innerHTML=`<span>Carrinho · ${n} ${n===1?"artigo":"artigos"}</span><span>${fmt(sub)}</span>`; cb.classList.toggle("hide",!n);
-  c.innerHTML=`<div class="row" style="justify-content:space-between"><h3 class="mont">CARRINHO</h3><button class="qbtn hide-d" id="cx" style="${innerWidth>860?"display:none":""}">✕</button></div>
+  c.innerHTML=`<div class="row" style="justify-content:space-between"><h3 class="mont">CARRINHO</h3><div class="row" style="gap:6px"><button class="chip" id="rsvb" title="Reservas em aberto">📌 Reservas</button><button class="qbtn hide-d" id="cx" style="${innerWidth>860?"display:none":""}">✕</button></div></div>
     ${promoPct()||vipPct()?`<label class="row small" style="gap:8px;margin-bottom:6px"><input type="checkbox" id="vip" ${S.vip?"checked":""}> Cliente VIP (${vipPct()}% em vez de ${promoPct()}%)</label>`:""}
     ${S.cart.length?S.cart.map((i,k)=>`<div class="ci"><div><b>${esc(i.name)}</b><div class="v">${esc([COR[i.cor]||"",i.size!=="-"?"Tamanho "+i.size:""].filter(Boolean).join(" · "))}${i.list_price&&i.unit_price<i.list_price?` · <s>${fmt(i.list_price)}</s>`:""}</div></div><b class="fmt">${fmt(i.unit_price*i.qty)}</b>
       <div class="ctl"><button class="qbtn" data-m="${k}">−</button><b>${i.qty}</b><button class="qbtn" data-p="${k}">+</button><span class="small muted" style="margin-left:auto">un.</span><input inputmode="numeric" data-pr="${k}" value="${i.unit_price}"><button class="qbtn" data-r="${k}" title="Remover">🗑</button></div></div>`).join("")
@@ -305,7 +305,7 @@ function drawCart(){
     <div class="tot"><span>Total</span><span>${fmt(sub)}</span></div>
     <button class="btn grn" id="pay" style="width:100%" ${S.cart.length?"":"disabled"}>Finalizar venda</button>
     ${S.cart.length?`<button class="btn sec" id="clr" style="width:100%;margin-top:8px">Limpar carrinho</button>`:""}`;
-  const cx=$("#cx"); if(cx) cx.onclick=()=>c.classList.remove("open");
+  const cx=$("#cx"); const rsvb=$("#rsvb"); if(rsvb) rsvb.onclick=resvModal; if(cx) cx.onclick=()=>c.classList.remove("open");
   const vipEl=$("#vip"); if(vipEl) vipEl.onchange=e=>{S.vip=e.target.checked; S.cart.forEach(i=>{const p=S.products.find(x=>x.id===i.product_id); if(p&&p.price) i.unit_price=salePrice(p);}); saveCart(); drawCart(); };
   $$("[data-m]",c).forEach(b=>b.onclick=()=>{const i=S.cart[+b.dataset.m]; i.qty--; if(i.qty<1) S.cart.splice(+b.dataset.m,1); saveCart(); drawCart();});
   $$("[data-p]",c).forEach(b=>b.onclick=()=>{S.cart[+b.dataset.p].qty++; saveCart(); drawCart();});
@@ -320,10 +320,12 @@ async function checkout(){
   const admin=S.user.role==="admin"||S.user.role==="manager";
   let camps=[]; try{ camps=(await api("/campaigns/active")).rows; }catch(e){}
   const sub=cartTotal(), disc=S.disc||0;
-  const f={channel:"Loja",payment:"",delivery:0,customer:"",phone:"",notes:"",user_id:S.user.id,src:"",day:S.today};
+  const f={channel:"Loja",payment:"",delivery:0,customer:"",phone:"",notes:"",user_id:S.user.id,src:"",day:S.today,resv:false,dep:""};
   const m=document.createElement("div"); m.className="mod";
   const draw=()=>{
     m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Finalizar venda</h2><button class="qbtn" data-x>✕</button></div>
+      <label class="l">Tipo</label><div class="opts"><button class="opt ${!f.resv?"on":""}" data-rv="0">Venda</button><button class="opt ${f.resv?"on":""}" data-rv="1">📌 Reserva (paga um sinal)</button></div>
+      ${f.resv?`<div class="row" style="gap:10px;align-items:flex-end"><div style="flex:1"><label class="l">Sinal pago agora (MT)</label><input class="f" id="dep" inputmode="numeric" value="${esc(f.dep)}" placeholder="ex: 1000"></div><div style="flex:1"><p class="small" id="depinfo" style="margin:0 0 12px;font-weight:600">Total da reserva: ${fmt(sub)}</p></div></div><p class="small muted" style="margin:4px 0 0">A peça sai do stock e fica guardada para o cliente. Nome e telefone são obrigatórios. O resto recebe-se em <b>📌 Reservas</b>.</p>`:""}
       <label class="l">Local da venda</label><div class="opts">${["Loja","Delivery","Evento"].map(c=>`<button class="opt ${f.channel===c?"on":""}" data-ch="${c}">${c}</button>`).join("")}</div>
       <label class="l">Veio de onde?</label><div class="opts">${camps.map(c=>`<button class="opt ${f.src==="c"+c.id?"on":""}" data-src="c${c.id}">📣 ${esc(c.name)}</button>`).join("")}${SOURCES.map(x=>`<button class="opt ${f.src===x?"on":""}" data-src="${esc(x)}">${esc(x)}</button>`).join("")}</div>
       <label class="l">Meio de pagamento</label><div class="pay">${PAYS.map(c=>`<button class="opt ${f.payment===c?"on":""}" data-py="${c}">${c}</button>`).join("")}</div>
@@ -333,14 +335,17 @@ async function checkout(){
       <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Nome do cliente</label><input class="f" id="cn" value="${esc(f.customer)}"></div><div style="flex:1"><label class="l">Telefone</label><input class="f" id="cp" inputmode="tel" value="${esc(f.phone)}" placeholder="84 000 0000"><p class="small" id="cperr" style="color:var(--red);font-weight:600;margin:6px 0 0"></p></div></div>
       <p class="small" id="cinfo" style="margin:6px 0 0;color:var(--grn);font-weight:600"></p>
       <label class="l">Observações</label><input class="f" id="nt" value="${esc(f.notes)}">
-      <div class="tot"><span>Total a pagar</span><span id="tp">${fmt(sub+(+f.delivery||0))}</span></div>
-      <button class="btn grn" id="go" style="width:100%" ${f.payment&&f.src?"":"disabled"}>${!f.src?"Escolhe de onde veio o cliente":!f.payment?"Escolhe o meio de pagamento":"Confirmar venda"}</button></div>`;
-    const keep=()=>{f.delivery=+($("#dl",m).value.replace(/\D/g,""))||0;f.customer=$("#cn",m).value;f.phone=$("#cp",m).value;f.notes=$("#nt",m).value;const us=$("#us",m);if(us)f.user_id=+us.value;const sd=$("#sdy",m);if(sd&&/^\d{4}-\d{2}-\d{2}$/.test(sd.value)&&sd.value<=S.today)f.day=sd.value;};
+      <div class="tot"><span>${f.resv?"A pagar agora (sinal)":"Total a pagar"}</span><span id="tp">${fmt((f.resv?(+f.dep||0):sub)+(+f.delivery||0))}</span></div>
+      <button class="btn grn" id="go" style="width:100%" ${f.payment&&f.src?"":"disabled"}>${!f.src?"Escolhe de onde veio o cliente":!f.payment?"Escolhe o meio de pagamento":f.resv?"Confirmar reserva":"Confirmar venda"}</button></div>`;
+    const keep=()=>{f.delivery=+($("#dl",m).value.replace(/\D/g,""))||0;f.customer=$("#cn",m).value;f.phone=$("#cp",m).value;f.notes=$("#nt",m).value;const us=$("#us",m);if(us)f.user_id=+us.value;const dp=$("#dep",m);if(dp)f.dep=dp.value.replace(/\D/g,"");const sd=$("#sdy",m);if(sd&&/^\d{4}-\d{2}-\d{2}$/.test(sd.value)&&sd.value<=S.today)f.day=sd.value;};
     $("[data-x]",m).onclick=()=>m.remove();
     $$("[data-ch]",m).forEach(b=>b.onclick=()=>{keep();f.channel=b.dataset.ch;draw();});
     $$("[data-py]",m).forEach(b=>b.onclick=()=>{keep();f.payment=b.dataset.py;draw();});
     $$("[data-src]",m).forEach(b=>b.onclick=()=>{keep();f.src=b.dataset.src;draw();});
-    $("#dl",m).oninput=()=>{keep();$("#tp",m).textContent=fmt(sub+(f.delivery||0));};
+    const upTot=()=>{ $("#tp",m).textContent=fmt((f.resv?(+f.dep||0):sub)+(f.delivery||0)); const di=$("#depinfo",m); if(di){ const d=+f.dep||0; di.textContent=d?`Total ${fmt(sub)} · em falta ${fmt(Math.max(0,sub-d))}`:`Total da reserva: ${fmt(sub)}`; di.style.color=d>=sub?"var(--red)":""; } };
+    $("#dl",m).oninput=()=>{keep();upTot();};
+    const dep=$("#dep",m); if(dep) dep.oninput=()=>{keep();upTot();};
+    $$("[data-rv]",m).forEach(b=>b.onclick=()=>{keep();f.resv=b.dataset.rv==="1";draw();});
     const sdy=$("#sdy",m); if(sdy) sdy.onchange=()=>{ keep(); draw(); };
     const dlq=$("#dlq",m); if(dlq) dlq.onclick=()=>{ keep(); quoteModal({address:f.dlv?f.dlv.address:"",lat:f.dlv&&f.dlv.lat,lng:f.dlv&&f.dlv.lng,onUse:q=>{ f.dlv=q; f.delivery=q.fee; draw(); }}); };
     ["#cn","#nt"].forEach(x=>$(x,m).oninput=keep);
@@ -352,24 +357,94 @@ async function checkout(){
       }catch(e){} };
     let lt; $("#cp",m).oninput=()=>{clearTimeout(lt);lt=setTimeout(look,350);}; if(f.phone) look();
     $("#go",m).onclick=async e=>{ keep(); const pc=phv(); if(!pc.ok){ toast("Corrige o número de telefone"); $("#cp",m).focus(); return; } e.target.disabled=true; e.target.textContent="A guardar…";
-      try{ const items=S.cart.map(i=>({...i})); const extra=f.src.startsWith("c")&&/^c\d+$/.test(f.src)?{campaign_id:+f.src.slice(1),source:""}:{campaign_id:null,source:f.src}; const r=await api("/sales",{method:"POST",body:{...f,...extra,items,discount:disc}});
+      try{ const items=S.cart.map(i=>({...i})); const extra=f.src.startsWith("c")&&/^c\d+$/.test(f.src)?{campaign_id:+f.src.slice(1),source:""}:{campaign_id:null,source:f.src}; if(f.resv){ const d=+f.dep||0; if(!d||d>=sub) throw new Error("O sinal tem de ser maior que 0 e menor que "+fmt(sub)); if(!f.customer.trim()||!f.phone.trim()) throw new Error("Numa reserva, o nome e o telefone do cliente são obrigatórios"); }
+        const r=await api("/sales",{method:"POST",body:{...f,...extra,items,discount:disc,reserve:f.resv?{deposit:f.dep}:null}});
         items.forEach(i=>{const k=`${i.product_id}|${i.cor}|${i.size}`; if(S.stock[k]!=null) S.stock[k]=Math.max(0,S.stock[k]-i.qty);});
-        S.cart=[]; S.vip=false; S.disc=0; saveCart(); done(m,{...f,items,number:r.number,receipt:r.receipt,id:r.id,ts:Date.now(),sub,discount:disc,review:r.review});
-      }catch(err){ toast(err.message); e.target.disabled=false; e.target.textContent="Confirmar venda"; } };
+        S.cart=[]; S.vip=false; S.disc=0; saveCart(); done(m,{...f,items,number:r.number,receipt:r.receipt,id:r.id,ts:Date.now(),sub,discount:disc,review:r.review,resvInfo:r.reservation});
+      }catch(err){ toast(err.message); e.target.disabled=false; e.target.textContent=f.resv?"Confirmar reserva":"Confirmar venda"; } };
   };
   m.onclick=e=>{if(e.target===m)m.remove();};
   draw(); document.body.appendChild(m);
 }
 function receipt(s){
   const lines=s.items.map(i=>`• ${i.qty>1?i.qty+"x ":""}${itemLabel(i)} — ${fmt(i.unit_price*i.qty)}`);
-  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(s.day||S.today)}${s.day&&s.day!==S.today?"":" "+hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n*Total: ${fmt(s.sub+(s.delivery||0))}*\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
+  return `*MTA Nation* — Recibo nº ${s.receipt||s.number} (${dmy(s.day||S.today)}${s.day&&s.day!==S.today?"":" "+hm(s.ts)})\n\n${lines.join("\n")}${s.discount?`\n• Desconto — −${fmt(s.discount)}`:""}${s.delivery?`\n• Transporte — ${fmt(s.delivery)}`:""}\n\n${s.resvInfo?`*📌 Reserva R${s.resvInfo.id}*\nTotal da reserva: ${fmt(s.resvInfo.total)}\nSinal pago: *${fmt(s.resvInfo.paid+(s.delivery||0))}*${s.delivery?` (inclui transporte)`:""}\nEm falta: *${fmt(s.resvInfo.left)}*`:`*Total: ${fmt(s.sub+(s.delivery||0))}*`}\nPagamento: ${s.payment}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com\nGarantia: guarda este recibo e o teu cartão de garantia.${s.review?`\n\n⭐ Gostaste? Deixa a tua avaliação (1 minuto):\nhttps://mz.mtanation.com/avaliar/?${s.review}`:""}`;
 }
 function done(m,s){
   const ph=waNum(s.phone);
-  m.innerHTML=`<div class="mbox ok"><div class="big">✅</div><h2>Venda nº ${s.receipt||s.number} registada</h2><p class="muted">${fmt(s.sub+(s.delivery||0))} · ${esc(s.payment)}</p>
+  m.innerHTML=`<div class="mbox ok"><div class="big">✅</div><h2>${s.resvInfo?`Reserva R${s.resvInfo.id} registada`:`Venda nº ${s.receipt||s.number} registada`}</h2><p class="muted">${s.resvInfo?`Sinal ${fmt(s.resvInfo.paid)} · em falta ${fmt(s.resvInfo.left)}`:fmt(s.sub+(s.delivery||0))} · ${esc(s.payment)}</p>
     <a class="btn grn" style="display:block;text-decoration:none;margin:14px 0 8px" target="_blank" href="https://wa.me/${ph}?text=${encodeURIComponent(receipt(s))}">${ph?"Enviar recibo por WhatsApp":"Partilhar recibo por WhatsApp"}</a>
     <button class="btn sec" style="width:100%" id="nv">Nova venda</button></div>`;
   $("#nv",m).onclick=()=>{m.remove(); render();};
+}
+
+
+/* ----- reservas ----- */
+async function resvModal(){
+  const mgr=S.user.role==="admin"||S.user.role==="manager";
+  S.rvAll=S.rvAll||false;
+  const m=document.createElement("div"); m.className="mod"; document.body.appendChild(m);
+  m.onclick=e=>{if(e.target===m)m.remove();};
+  const load=async()=>{
+    m.innerHTML=`<div class="mbox" style="max-width:680px"><p class="empty">A carregar…</p></div>`;
+    let rows; try{ rows=(await api("/reservations"+(S.rvAll?"?all=1":""))).rows; }catch(e){ m.innerHTML=`<div class="mbox"><p class="empty">${esc(e.message)}</p></div>`; return; }
+    const open=rows.filter(r=>r.status==="Aberta"), owe=open.reduce((a,r)=>a+r.left,0);
+    const tag=st=>`<span class="tag" style="${st==="Aberta"?"background:#fff3cd;color:#8a6d00":st==="Concluída"?"background:#e6f4ea;color:var(--grn)":"background:#eee;color:#777"}">${st==="Aberta"?"Em aberto":esc(st)}</span>`;
+    m.innerHTML=`<div class="mbox" style="max-width:680px"><div class="row" style="justify-content:space-between"><h2>📌 Reservas</h2><button class="qbtn" data-x>✕</button></div>
+      <div class="kpis" style="margin:6px 0 10px"><div class="kpi"><small>Em aberto</small><b>${open.length}</b></div><div class="kpi"><small>Por receber</small><b>${fmt(owe)}</b></div></div>
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><label class="row small" style="gap:6px"><input type="checkbox" id="rvall" ${S.rvAll?"checked":""}> Mostrar concluídas e canceladas</label>${mgr?`<button class="btn sec" id="rvold">+ Reserva antiga (sinal já pago)</button>`:""}</div>
+      <p class="small muted" style="margin:6px 0 0">Para uma reserva nova: põe as peças no carrinho → Finalizar venda → <b>📌 Reserva</b>.</p>
+      <div style="margin-top:10px">${rows.map(r=>`<div class="card" style="margin-top:8px;padding:12px 14px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>R${r.id} · ${esc(r.customer||"—")}</b> ${tag(r.status)}<div class="small muted">${r.phone?"+"+esc(waNum(r.phone))+" · ":""}${dmy(r.day)}${r.by_name?` · ${esc(r.by_name)}`:""}</div></div>
+          <div style="text-align:right"><b>${r.status==="Aberta"?`Falta ${fmt(r.left)}`:fmt(r.total)}</b><div class="small muted">pago ${fmt(r.paid)} de ${fmt(r.total)}</div></div></div>
+        <div class="small" style="margin-top:6px">${esc(r.items||"")}</div>
+        <div style="height:6px;background:#eef0f3;border-radius:3px;margin-top:8px"><div style="height:6px;width:${Math.min(100,r.paid*100/r.total)}%;background:${r.status==="Cancelada"?"#bbb":"var(--grn)"};border-radius:3px"></div></div>
+        <div class="small muted" style="margin-top:6px">${r.prepaid?`Sinal antes do POS: ${fmt(r.prepaid)} · `:""}${r.payments.map(p=>`${dmy(p.day)}: ${fmt(p.subtotal)} (${esc(p.payment)}${p.receipt?` · rec. ${p.receipt}`:""})`).join(" · ")}${r.notes?`<div>${esc(r.notes)}</div>`:""}</div>
+        ${r.status==="Aberta"?`<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn grn" data-rpay="${r.id}">Receber pagamento</button>${r.phone?`<button class="btn sec" data-rwa="${r.id}">Lembrar por WhatsApp</button>`:""}${mgr?`<button class="btn sec" data-rcan="${r.id}" style="color:var(--red)">Cancelar</button>`:""}</div>`:""}</div>`).join("")||`<p class="empty">${S.rvAll?"Ainda não há reservas.":"Nenhuma reserva em aberto."}</p>`}</div></div>`;
+    $("[data-x]",m).onclick=()=>m.remove();
+    $("#rvall",m).onchange=e=>{S.rvAll=e.target.checked;load();};
+    const ro=$("#rvold",m); if(ro) ro.onclick=()=>oldModal();
+    $$("[data-rpay]",m).forEach(b=>b.onclick=()=>payModal(rows.find(r=>r.id===+b.dataset.rpay)));
+    $$("[data-rwa]",m).forEach(b=>b.onclick=()=>{ const r=rows.find(x=>x.id===+b.dataset.rwa); const nm=(r.customer||"").split(" ")[0];
+      window.open(`https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(`Olá${nm?" "+nm:""}! 😊 A tua reserva na MTA Nation está guardada para ti:\n${r.items}\n\nTotal: ${fmt(r.total)}\nJá pago: ${fmt(r.paid)}\n*Em falta: ${fmt(r.left)}*\n\nQuando quiseres levantar, estamos no Glória Mall, Quiosque Nº8 🖤`)}`,"_blank"); });
+    $$("[data-rcan]",m).forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>x.id===+b.dataset.rcan); const why=prompt(`Cancelar a reserva R${r.id} de ${r.customer}? As peças voltam ao stock.\n\nMotivo (opcional):`,""); if(why==null) return;
+      try{ await api(`/reservations/${r.id}/cancel`,{method:"POST",body:{reason:why}}); toast("Reserva cancelada"); load(); }catch(e){toast(e.message);} });
+  };
+  const payModal=r=>{
+    const f={amount:String(r.left),payment:"",user_id:S.user.id,day:S.today};
+    const p=document.createElement("div"); p.className="mod"; document.body.appendChild(p); p.onclick=e=>{if(e.target===p)p.remove();};
+    const draw=()=>{ p.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Receber · R${r.id}</h2><button class="qbtn" data-x>✕</button></div>
+      <p class="small">${esc(r.customer)} · ${esc(r.items||"")}</p><p class="small muted">Total ${fmt(r.total)} · já pago ${fmt(r.paid)} · <b>falta ${fmt(r.left)}</b></p>
+      <label class="l">Valor recebido (MT)</label><input class="f" id="pa" inputmode="numeric" value="${esc(f.amount)}">
+      <label class="l">Meio de pagamento</label><div class="pay">${PAYS.map(c=>`<button class="opt ${f.payment===c?"on":""}" data-py="${c}">${c}</button>`).join("")}</div>
+      ${mgr?`<div class="row" style="gap:10px"><div style="flex:1"><label class="l">Recebido por</label><select class="f" id="pu">${S.users.filter(u=>u.active).map(u=>`<option value="${u.id}" ${u.id===f.user_id?"selected":""}>${esc(u.name)}</option>`).join("")}</select></div><div style="flex:1"><label class="l">Data</label><input class="f" type="date" id="pd" value="${f.day}" max="${S.today}"></div></div>`:""}
+      <button class="btn grn" id="pgo" style="width:100%;margin-top:14px" ${f.payment?"":"disabled"}>${f.payment?(+f.amount===r.left?"Receber e concluir reserva":"Receber pagamento"):"Escolhe o meio de pagamento"}</button></div>`;
+      const keep=()=>{ f.amount=$("#pa",p).value.replace(/\D/g,""); const u=$("#pu",p); if(u) f.user_id=+u.value; const d=$("#pd",p); if(d&&d.value) f.day=d.value; };
+      $("[data-x]",p).onclick=()=>p.remove();
+      $$("[data-py]",p).forEach(b=>b.onclick=()=>{keep();f.payment=b.dataset.py;draw();});
+      $("#pa",p).oninput=()=>{ keep(); const g=$("#pgo",p); if(f.payment) g.textContent=+f.amount===r.left?"Receber e concluir reserva":"Receber pagamento"; };
+      $("#pgo",p).onclick=async e=>{ keep(); e.target.disabled=true;
+        try{ const x=await api(`/reservations/${r.id}/pay`,{method:"POST",body:f});
+          const ph=waNum(r.phone);
+          const txt=`*MTA Nation* — Recibo nº ${x.receipt} (${dmy(f.day)})\n\n*📌 Reserva R${r.id}*\n${r.items}\n\nTotal da reserva: ${fmt(x.total)}\nPago agora: *${fmt(+f.amount)}* (${f.payment})\nTotal pago: ${fmt(x.paid)}\n${x.done?"*✅ Reserva paga na totalidade*":`*Em falta: ${fmt(x.left)}*`}\n\nObrigado pela preferência! 🖤\nGlória Mall, Quiosque Nº8 · mz.mtanation.com`;
+          p.innerHTML=`<div class="mbox ok"><div class="big">✅</div><h2>${x.done?"Reserva concluída":"Pagamento registado"}</h2><p class="muted">${fmt(+f.amount)} · ${esc(f.payment)}${x.done?"":` · falta ${fmt(x.left)}`}</p>
+            <a class="btn grn" style="display:block;text-decoration:none;margin:14px 0 8px" target="_blank" href="https://wa.me/${ph}?text=${encodeURIComponent(txt)}">Enviar recibo por WhatsApp</a><button class="btn sec" style="width:100%" id="pok">Fechar</button></div>`;
+          $("#pok",p).onclick=()=>{ p.remove(); load(); };
+        }catch(err){ toast(err.message); e.target.disabled=false; } };
+    }; draw();
+  };
+  const oldModal=()=>{
+    const p=document.createElement("div"); p.className="mod"; document.body.appendChild(p); p.onclick=e=>{if(e.target===p)p.remove();};
+    p.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Reserva antiga</h2><button class="qbtn" data-x>✕</button></div>
+      <p class="small muted">Para reservas cujo sinal foi pago antes do POS (já está no histórico). Não mexe no stock nem no fecho; só fica registado quanto falta receber.</p>
+      <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Cliente</label><input class="f" id="on"></div><div style="flex:1"><label class="l">Telefone</label><input class="f" id="op" inputmode="tel"></div></div>
+      <label class="l">Peças</label><input class="f" id="oi" placeholder="ex: Conjunto Cuban 5mm + Anel Davinci T11">
+      <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Valor total (MT)</label><input class="f" id="ot" inputmode="numeric"></div><div style="flex:1"><label class="l">Já pago (sinal)</label><input class="f" id="opp" inputmode="numeric"></div><div style="flex:1"><label class="l">Data da reserva</label><input class="f" type="date" id="od" max="${S.today}" value="${S.today}"></div></div>
+      <button class="btn" id="ogo" style="width:100%;margin-top:14px">Guardar reserva</button></div>`;
+    $("[data-x]",p).onclick=()=>p.remove();
+    $("#ogo",p).onclick=async()=>{ const b={customer:$("#on",p).value.trim(),phone:$("#op",p).value.trim(),items:$("#oi",p).value.trim(),total:$("#ot",p).value,prepaid:$("#opp",p).value,day:$("#od",p).value};
+      try{ await api("/reservations",{method:"POST",body:b}); p.remove(); toast("Reserva guardada"); load(); }catch(e){toast(e.message);} };
+  };
+  load();
 }
 
 /* ----- fecho ----- */

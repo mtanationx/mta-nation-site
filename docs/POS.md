@@ -112,3 +112,14 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - Menu (02/12): o Ponto passou para dentro de Equipa (sub-separadores Equipa | Ponto). A gerente vê a Equipa só com o Ponto; o admin vê os dois.
 - Menu (02/12): Clientes passou a sub-separador de Marketing, o primeiro e o que abre por defeito (Clientes | Anúncios Meta | Mensagens WhatsApp | Avaliações).
 - Vender (04/12): gerente/admin têm o campo 'Data da venda' no Finalizar venda (max = hoje) para lançar vendas de dias anteriores. O servidor já aceitava `body.day` para mgr. O recibo mostra a data da venda.
+
+## Reservas (04/12)
+- Tabela `reservations` (total, prepaid, items em texto, status Aberta/Concluída/Cancelada) e coluna `sales.reservation_id`. O que já foi pago = prepaid + soma das vendas ligadas à reserva.
+- **Reserva nova:** em Finalizar venda, escolher Tipo "📌 Reserva" e indicar o sinal (`body.reserve.deposit`).
+  - A venda regista só o sinal (`subtotal = sinal`), mas os itens e o stock saem logo.
+  - Nome e telefone do cliente são obrigatórios.
+- **Receber pagamento:** `POST /reservations/:id/pay` cria uma venda com o item `resv` (não mexe no stock) e recibo próprio. Quando fica tudo pago, a reserva passa a Concluída.
+- **Reserva antiga** (só gerência): `POST /reservations` com o sinal já pago guardado em `prepaid`. Não mexe no stock nem no fecho.
+- **Cancelar** (gerência): devolve ao stock as peças do sinal.
+- **Anular** uma venda ignora os itens `resv` e `hist` no stock.
+- O botão "📌 Reservas" fica no cabeçalho do carrinho e permite lembrar o cliente por WhatsApp.

@@ -32,6 +32,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id TEXT, name TEXT, city TEXT, rating INTEGER NOT NULL, text TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'pending', featured INTEGER NOT NULL DEFAULT 0, sale_id INTEGER, day TEXT, created INTEGER, ip TEXT, by_user INTEGER)`,
   `CREATE INDEX IF NOT EXISTS reviews_prod ON reviews(product_id,status)`,
   `CREATE TABLE IF NOT EXISTS review_photos(review_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS reservations(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, ts INTEGER, customer TEXT, phone TEXT, customer_id INTEGER, items TEXT, total INTEGER NOT NULL, prepaid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'Aberta', user_id INTEGER, notes TEXT, closed_ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS day_close(day TEXT PRIMARY KEY, ts INTEGER, user_id INTEGER, expected INTEGER, counted INTEGER, diff INTEGER, breakdown TEXT, notes TEXT, sales_n INTEGER, sales_total INTEGER)`,
   `CREATE TABLE IF NOT EXISTS deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Entrega', sale_id INTEGER, customer TEXT, phone TEXT, address TEXT, lat REAL, lng REAL, km REAL, km_total REAL, fee INTEGER, status TEXT NOT NULL DEFAULT 'Pendente', delivered_at INTEGER, notes TEXT, user_id INTEGER, ts INTEGER)`,
   `CREATE INDEX IF NOT EXISTS deliveries_day ON deliveries(day)`,
@@ -41,7 +42,7 @@ let ready = false;
 async function init(db) {
   if (ready) return;
   await db.batch(SCHEMA.map(s => db.prepare(s)));
-  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
   try { await db.prepare(`UPDATE users SET role='seller', commission=-1 WHERE name='Azevedo' AND pin_hash LIKE 'hist-%' AND role='manager'`).run(); } catch (e) {}
   try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
   ready = true;
@@ -110,6 +111,15 @@ function histParts(name) {
     out.push({ key, label, qty });
   }
   return out.length ? out : [{ key: histKey(name), label: String(name || "").trim(), qty: 1 }];
+}
+async function assignReceipt(db, saleId) {
+  // Nº de recibo contínuo (começa em 224); vendas importadas não gastam números
+  const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
+  if (ro) await db.prepare(`UPDATE sales SET receipt=id+? WHERE receipt IS NULL AND imported=0 AND id+?>=224 AND id<?`).bind(+ro.v, +ro.v, saleId).run();
+  const mx = await db.prepare(`SELECT MAX(receipt) m FROM sales`).first();
+  const receipt = mx && mx.m ? mx.m + 1 : 224;
+  await db.prepare(`UPDATE sales SET receipt=? WHERE id=?`).bind(receipt, saleId).run();
+  return receipt;
 }
 async function saleDetail(db, where, binds) {
   const sales = (await db.prepare(`SELECT s.*, u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE ${where} ORDER BY s.id`).bind(...binds).all()).results;
@@ -306,16 +316,26 @@ export async function onRequest(ctx) {
     if (String(body.phone || "").trim() && !normPhone(body.phone)) return err("Número de telefone inválido. Um número de Moçambique tem 9 dígitos (ex: 84 123 4567).");
     const gross = items.reduce((a, i) => a + Math.round(i.unit_price) * Math.round(i.qty), 0);
     const discount = Math.max(0, Math.min(gross, Math.round(+body.discount || 0)));
-    const subtotal = gross - discount;
+    const total = gross - discount;
     const day = mgr && /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
-    const r = await db.prepare(`INSERT INTO sales(day,ts,user_id,channel,payment,delivery,subtotal,customer,phone,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-      .bind(day, Date.now(), sellerId, body.channel || "Loja", body.payment || "", Math.round(+body.delivery || 0), subtotal, (body.customer || "").slice(0, 80), (body.phone || "").slice(0, 30), (body.notes || "").slice(0, 300)).run();
+    // Reserva: o cliente paga só o sinal agora; a venda regista o valor recebido e a reserva guarda o total
+    let resv = null, subtotal = total;
+    if (body.reserve) {
+      const dep = Math.round(+String(body.reserve.deposit || "").replace(/\D/g, "") || 0);
+      if (!(dep > 0) || dep >= total) return err("O sinal tem de ser maior que 0 e menor que o total da reserva.");
+      if (!String(body.customer || "").trim() || !normPhone(body.phone)) return err("Numa reserva, o nome e o telefone do cliente são obrigatórios.");
+      const rr = await db.prepare(`INSERT INTO reservations(day,ts,customer,phone,items,total,user_id,notes) VALUES(?,?,?,?,?,?,?,?)`).bind(day, Date.now(), String(body.customer).slice(0, 80), String(body.phone).slice(0, 30), items.map(i => `${Math.round(i.qty) > 1 ? Math.round(i.qty) + "× " : ""}${i.name}`).join(" + ").slice(0, 400), total, sellerId, (body.notes || "").slice(0, 300)).run();
+      resv = { id: rr.meta.last_row_id, total, paid: dep, left: total - dep }; subtotal = dep;
+    }
+    const r = await db.prepare(`INSERT INTO sales(day,ts,user_id,channel,payment,delivery,subtotal,customer,phone,notes,reservation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(day, Date.now(), sellerId, body.channel || "Loja", body.payment || "", Math.round(+body.delivery || 0), subtotal, (body.customer || "").slice(0, 80), (body.phone || "").slice(0, 30), ((resv ? `Sinal da reserva R${resv.id} (total ${total})` + (body.notes ? " · " : "") : "") + (body.notes || "")).slice(0, 300), resv ? resv.id : null).run();
     const saleId = r.meta.last_row_id;
     if (discount) await db.prepare(`UPDATE sales SET discount=? WHERE id=?`).bind(discount, saleId).run();
     const reviewToken = [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, "0")).join("");
     await db.prepare(`UPDATE sales SET review_token=? WHERE id=?`).bind(reviewToken, saleId).run();
     const custId = await upsertCustomer(db, { name: (body.customer || "").slice(0, 80), phone: body.phone, source: body.channel });
     if (custId) await db.prepare(`UPDATE sales SET customer_id=? WHERE id=?`).bind(custId, saleId).run();
+    if (custId && resv) await db.prepare(`UPDATE reservations SET customer_id=? WHERE id=?`).bind(custId, resv.id).run();
     if (body.campaign_id || body.source) await db.prepare(`UPDATE sales SET campaign_id=?, source=? WHERE id=?`).bind(body.campaign_id ? +body.campaign_id : null, (body.source || "").slice(0, 60), saleId).run();
     await db.batch(items.map(i => db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,cor,size,qty,unit_price,list_price) VALUES(?,?,?,?,?,?,?,?)`)
       .bind(saleId, i.product_id, (i.name || "").slice(0, 120), i.cor || "-", i.size || "-", Math.round(i.qty), Math.round(i.unit_price), i.list_price == null ? null : Math.round(i.list_price))));
@@ -327,13 +347,8 @@ export async function onRequest(ctx) {
         .bind(day, "Entrega", saleId, (body.customer || "").slice(0, 80), (body.phone || "").slice(0, 30), String(q.address || "").slice(0, 300), +q.lat || null, +q.lng || null, km, km ? Math.round(km * 20) / 10 : null, Math.round(+body.delivery || 0), "", user.id, Date.now()).run();
     }
     const n = await db.prepare(`SELECT COUNT(*) AS n FROM sales WHERE day=? AND id<=?`).bind(day, saleId).first();
-    // Nº de recibo contínuo (começa em 224); vendas importadas não gastam números
-    const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
-    if (ro) await db.prepare(`UPDATE sales SET receipt=id+? WHERE receipt IS NULL AND imported=0 AND id+?>=224 AND id<?`).bind(+ro.v, +ro.v, saleId).run();
-    const mx = await db.prepare(`SELECT MAX(receipt) m FROM sales`).first();
-    const receipt = mx && mx.m ? mx.m + 1 : 224;
-    await db.prepare(`UPDATE sales SET receipt=? WHERE id=?`).bind(receipt, saleId).run();
-    return json({ ok: true, id: saleId, number: n.n, receipt, review: `s=${saleId}&k=${reviewToken}` });
+    const receipt = await assignReceipt(db, saleId);
+    return json({ ok: true, id: saleId, number: n.n, receipt, review: `s=${saleId}&k=${reviewToken}`, reservation: resv });
   }
   if (path === "/sales" && m === "GET") {
     const day = url.searchParams.get("day") || today();
@@ -350,7 +365,7 @@ export async function onRequest(ctx) {
     if (!s) return err("Venda não encontrada", 404);
     if (s.void) return err("Já anulada");
     await db.prepare(`UPDATE sales SET void=1, void_by=?, void_reason=? WHERE id=?`).bind(user.id, (body.reason || "").slice(0, 200), s.id).run();
-    await adjustStock(db, user, s.items.map(i => ({ product_id: i.product_id, cor: i.cor, size: i.size, delta: i.qty })), `anulação #${s.id}`);
+    await adjustStock(db, user, s.items.filter(i => i.product_id !== "resv" && i.product_id !== "hist").map(i => ({ product_id: i.product_id, cor: i.cor, size: i.size, delta: i.qty })), `anulação #${s.id}`);
     await db.prepare(`UPDATE deliveries SET status='Cancelada' WHERE sale_id=? AND status='Pendente'`).bind(s.id).run();
     return json({ ok: true });
   }
@@ -365,6 +380,63 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
 
+
+
+  // Reservas
+  const resvPaid = async ids => { if (!ids.length) return {}; const o = {}; (await db.prepare(`SELECT reservation_id rid, SUM(subtotal) p, COUNT(*) n FROM sales WHERE void=0 AND reservation_id IN (${ids.map(() => "?").join(",")}) GROUP BY reservation_id`).bind(...ids).all()).results.forEach(x => o[x.rid] = x); return o; };
+  if (path === "/reservations" && m === "GET") {
+    const all = url.searchParams.get("all") === "1";
+    const rows = (await db.prepare(`SELECT r.*, u.name by_name FROM reservations r LEFT JOIN users u ON u.id=r.user_id ${all ? "" : "WHERE r.status='Aberta'"} ORDER BY r.status='Aberta' DESC, r.id DESC LIMIT 200`).all()).results;
+    const pd = await resvPaid(rows.map(r => r.id));
+    const pays = rows.length ? (await db.prepare(`SELECT id, reservation_id rid, day, subtotal, payment, receipt FROM sales WHERE void=0 AND reservation_id IN (${rows.map(() => "?").join(",")}) ORDER BY id`).bind(...rows.map(r => r.id)).all()).results : [];
+    rows.forEach(r => { r.paid = (r.prepaid || 0) + ((pd[r.id] || {}).p || 0); r.left = Math.max(0, r.total - r.paid); r.payments = pays.filter(p => p.rid === r.id); });
+    return json({ rows });
+  }
+  if (path === "/reservations" && m === "POST") {
+    // reserva antiga (sinal pago antes do POS): não mexe no stock
+    if (!mgr) return err("Só a gerência", 403);
+    const total = Math.round(+String(body.total || "").replace(/\D/g, "") || 0), pre = Math.round(+String(body.prepaid || "").replace(/\D/g, "") || 0);
+    if (!(total > 0)) return err("Indica o valor total da reserva");
+    if (pre >= total) return err("O valor já pago tem de ser menor que o total");
+    if (!String(body.customer || "").trim()) return err("Indica o nome do cliente");
+    if (String(body.phone || "").trim() && !normPhone(body.phone)) return err("Número de telefone inválido");
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
+    const custId = await upsertCustomer(db, { name: String(body.customer).slice(0, 80), phone: body.phone, source: "Loja" });
+    const r = await db.prepare(`INSERT INTO reservations(day,ts,customer,phone,customer_id,items,total,prepaid,user_id,notes) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(day, Date.now(), String(body.customer).slice(0, 80), String(body.phone || "").slice(0, 30), custId || null, String(body.items || "").slice(0, 400), total, pre, user.id, ("Sinal pago antes do POS" + (body.notes ? " · " + body.notes : "")).slice(0, 300)).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
+  const rsvPayM = path.match(/^\/reservations\/(\d+)\/pay$/);
+  if (rsvPayM && m === "POST") {
+    const rv = await db.prepare(`SELECT * FROM reservations WHERE id=?`).bind(+rsvPayM[1]).first();
+    if (!rv) return err("Reserva não encontrada", 404);
+    if (rv.status !== "Aberta") return err("Esta reserva já não está em aberto");
+    const paid = (rv.prepaid || 0) + (((await resvPaid([rv.id]))[rv.id] || {}).p || 0), left = rv.total - paid;
+    const amt = Math.round(+String(body.amount || "").replace(/\D/g, "") || 0);
+    if (!(amt > 0)) return err("Indica o valor recebido");
+    if (amt > left) return err(`O valor é maior do que o que falta (${left} MT)`);
+    if (!body.payment) return err("Escolhe o meio de pagamento");
+    let sellerId = user.id; if (body.user_id && +body.user_id !== user.id) { if (!mgr) return err("Só a gerência", 403); sellerId = +body.user_id; }
+    const day = mgr && /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
+    const fin = amt === left;
+    const r = await db.prepare(`INSERT INTO sales(day,ts,user_id,channel,payment,delivery,subtotal,customer,phone,notes,customer_id,reservation_id,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(day, Date.now(), sellerId, body.channel || "Loja", String(body.payment).slice(0, 40), Math.round(+body.delivery || 0), amt, rv.customer || "", rv.phone || "", `${fin ? "Restante" : "Pagamento"} da reserva R${rv.id} (total ${rv.total})`, rv.customer_id || null, rv.id, "Reserva").run();
+    const saleId = r.meta.last_row_id;
+    await db.prepare(`INSERT INTO sale_items(sale_id,product_id,name,cor,size,qty,unit_price,list_price) VALUES(?,?,?,?,?,1,?,?)`).bind(saleId, "resv", `${fin ? "Restante" : "Pagamento"} reserva R${rv.id}: ${rv.items || ""}`.slice(0, 120), "-", "-", amt, amt).run();
+    if (fin) await db.prepare(`UPDATE reservations SET status='Concluída', closed_ts=? WHERE id=?`).bind(Date.now(), rv.id).run();
+    const receipt = await assignReceipt(db, saleId);
+    return json({ ok: true, id: saleId, receipt, done: fin, left: left - amt, paid: paid + amt, total: rv.total });
+  }
+  const rcM = path.match(/^\/reservations\/(\d+)\/cancel$/);
+  if (rcM && m === "POST") {
+    if (!mgr) return err("Só a gerência pode cancelar reservas", 403);
+    const rv = await db.prepare(`SELECT * FROM reservations WHERE id=?`).bind(+rcM[1]).first();
+    if (!rv || rv.status !== "Aberta") return err("Reserva não está em aberto");
+    // devolve ao stock as peças que saíram com o sinal
+    const it = (await db.prepare(`SELECT i.product_id, i.cor, i.size, i.qty FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.reservation_id=? AND s.void=0 AND i.product_id NOT IN ('resv','hist')`).bind(rv.id).all()).results;
+    if (it.length) await adjustStock(db, user, it.map(i => ({ product_id: i.product_id, cor: i.cor, size: i.size, delta: i.qty })), `reserva R${rv.id} cancelada`);
+    await db.prepare(`UPDATE reservations SET status='Cancelada', closed_ts=?, notes=TRIM(COALESCE(notes,'') || ' · cancelada: ' || ?) WHERE id=?`).bind(Date.now(), String(body.reason || "").slice(0, 120), rv.id).run();
+    return json({ ok: true });
+  }
 
   // Fecho do dia (contagem da gaveta)
   const cashBalance = async () => {

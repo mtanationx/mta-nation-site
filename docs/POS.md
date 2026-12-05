@@ -123,3 +123,4 @@ Sistema de vendas da loja (Glória Mall) em **mz.mtanation.com/pos**.
 - **Cancelar** (gerência): devolve ao stock as peças do sinal.
 - **Anular** uma venda ignora os itens `resv` e `hist` no stock.
 - O botão "📌 Reservas" fica no cabeçalho do carrinho e permite lembrar o cliente por WhatsApp.
+- Relatório (05/12): atalhos Hoje / 7 dias / 1 mês / 3 meses / 6 meses / 1 ano / Total (desde 2025-01-01), e ainda Esta semana / Este mês / Mês passado. O Total recebido e o Nº de vendas comparam com o período anterior de igual duração (exceto no Total). Períodos com mais de 62 dias mostram a tabela por mês.

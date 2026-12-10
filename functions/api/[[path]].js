@@ -25,6 +25,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS receipts(giving_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS logistics(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, order_day TEXT, arrival_day TEXT, status TEXT, via TEXT, usd REAL, mzn INTEGER, pickup INTEGER, supplier TEXT, brand TEXT, tracking TEXT, notes TEXT, has_file INTEGER NOT NULL DEFAULT 0, user_id INTEGER, ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS logistics_files(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS product_costs(product_id TEXT PRIMARY KEY, unit REAL NOT NULL, cur TEXT NOT NULL DEFAULT 'USD', log_id INTEGER, notes TEXT, ts INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS logistics_invoices(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL, name TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, created INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS schedules(user_id INTEGER NOT NULL, dow INTEGER NOT NULL, start TEXT, end TEXT, PRIMARY KEY(user_id,dow))`,
@@ -985,6 +986,31 @@ export async function onRequest(ctx) {
     const r = await db.prepare(`SELECT data, name FROM logistics_invoices WHERE log_id=?`).bind(+liM[1]).first();
     if (!r) return err("Sem fatura", 404);
     return json({ data: r.data, name: r.name });
+  }
+
+  // Preços: custo de cada peça (preço unitário da fatura do fornecedor) — só gerência, nunca vendedores
+  if (path.startsWith("/costs") && !mgr) return err("Só a gerência", 403);
+  const COST_CUR = ["USD", "ZAR", "MZN"];
+  const costStmt = (pid, b) => db.prepare(`INSERT INTO product_costs(product_id,unit,cur,log_id,notes,ts,user_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET unit=excluded.unit,cur=excluded.cur,log_id=excluded.log_id,notes=excluded.notes,ts=excluded.ts,user_id=excluded.user_id`)
+    .bind(String(pid).slice(0, 80), +String(b.unit).replace(",", "."), COST_CUR.includes(b.cur) ? b.cur : "USD", b.log_id ? +b.log_id : null, String(b.notes || "").slice(0, 300), Date.now(), user.id);
+  const unitOk = v => v !== "" && v != null && isFinite(+String(v).replace(",", ".")) && +String(v).replace(",", ".") > 0;
+  if (path === "/costs" && m === "GET") {
+    const [cR, lR] = await db.batch([
+      db.prepare(`SELECT c.*, u.name AS by_name FROM product_costs c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.product_id`),
+      db.prepare(`SELECT id,name,order_day,status,usd,zar,mzn,pickup,has_invoice FROM logistics ORDER BY order_day DESC, id DESC`)]);
+    return json({ rows: cR.results, orders: lR.results });
+  }
+  const costM = path.match(/^\/costs\/([\w-]+)$/);
+  if (costM && m === "PUT") {
+    if (!unitOk(body.unit)) { await db.prepare(`DELETE FROM product_costs WHERE product_id=?`).bind(costM[1]).run(); return json({ ok: true, removed: true }); }
+    await costStmt(costM[1], body).run();
+    return json({ ok: true });
+  }
+  if (path === "/costs/import" && m === "POST") {
+    const rows = (Array.isArray(body.rows) ? body.rows : []).filter(r => r && r.product_id && unitOk(r.unit)).slice(0, 500);
+    if (!rows.length) return err("Nada para importar");
+    await db.batch(rows.map(r => costStmt(r.product_id, r)));
+    return json({ ok: true, n: rows.length });
   }
 
   // Dispositivo da loja

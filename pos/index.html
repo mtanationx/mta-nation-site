@@ -314,7 +314,7 @@ async function boot(){
 }
 
 /* ícones (linha fina) */
-const ICP={vender:'<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',fecho:'<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',entregas:'<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',caixa:'<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H18v3"/><rect x="4" y="9" width="16" height="10" rx="1.5"/><path d="M20 12.5h-3.5a1.5 1.5 0 0 0 0 3H20"/>',campanhas:'<path d="M4 10v4h3l6 4V6L7 10H4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/>',stock:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',logistica:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/>',gastos:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/>',relatorio:'<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',equipa:'<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 19"/>',ponto:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',sair:'<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>',pin:'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6z"/><path d="M12 13v7"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',map:'<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',sliders:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',mail:'<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7l8 6 8-6"/>',trash:'<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',mais:'<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>'};
+const ICP={precos:'<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.5"/>',vender:'<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',fecho:'<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',entregas:'<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',caixa:'<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H18v3"/><rect x="4" y="9" width="16" height="10" rx="1.5"/><path d="M20 12.5h-3.5a1.5 1.5 0 0 0 0 3H20"/>',campanhas:'<path d="M4 10v4h3l6 4V6L7 10H4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/>',stock:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',logistica:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/>',gastos:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/>',relatorio:'<path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/>',equipa:'<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 19"/>',ponto:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',sair:'<path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>',pin:'<path d="M9 4h6l-1 6 3 3H7l3-3-1-6z"/><path d="M12 13v7"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',map:'<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',sliders:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',mail:'<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7l8 6 8-6"/>',trash:'<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',mais:'<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>'};
 const ic=k=>ICP[k]?`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICP[k]}</svg>`:"";
 /* ===== render ===== */
 function render(){
@@ -325,8 +325,8 @@ function render(){
   const mgr=admin||S.user.role==="manager";
   if(S.tab==="ponto"){ S.tab="equipa"; S.esub="ponto"; }
   if(S.tab==="clientes"){ S.tab="campanhas"; S.mk="cli"; }
-  const tabs=[["vender","Vender"],["fecho","Fecho"],["entregas","Entregas"]].concat(mgr?[["caixa","Caixa"],["campanhas","Marketing"]]:[],[["stock","Stock"]],mgr?[["logistica","Logística"],["gastos","Givings"]]:[],admin?[["relatorio","Relatório"]]:[],mgr?[["equipa","Equipa"]]:[]);
-  const GRP=[["Loja",["vender","fecho","entregas","caixa"]],["Stock",["stock","logistica"]],["Gestão",["campanhas","gastos","relatorio","equipa"]]];
+  const tabs=[["vender","Vender"],["fecho","Fecho"],["entregas","Entregas"]].concat(mgr?[["caixa","Caixa"],["campanhas","Marketing"]]:[],[["stock","Stock"]],mgr?[["logistica","Logística"],["gastos","Givings"],["precos","Preços"]]:[],admin?[["relatorio","Relatório"]]:[],mgr?[["equipa","Equipa"]]:[]);
+  const GRP=[["Loja",["vender","fecho","entregas","caixa"]],["Stock",["stock","logistica"]],["Gestão",["campanhas","gastos","precos","relatorio","equipa"]]];
   const tl=Object.fromEntries(tabs), cur=tl[S.tab]||"";
   const groups=GRP.map(([g,ks])=>[g,tabs.filter(([k])=>ks.includes(k))]).filter(([,t])=>t.length);
   const nb=([k,l])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}"${S.tab===k?' aria-current="page"':""}>${ic(k)}<span>${l}</span></button>`;
@@ -345,7 +345,7 @@ function render(){
   $("#clk").onclick=clockModal;
   $("#out").onclick=async()=>{try{await api("/logout",{method:"POST"})}catch(e){} S.token=null;S.user=null;S.pf=0;for(const k in AC) delete AC[k];LS.set("posTok",null);render();};
   viewPaths=new Set(); setTimeout(prefetch,300);
-  ({entregas:vEntregas,vender:vVender,fecho:vFecho,caixa:vCaixa,ponto:vPonto,logistica:vLog,gastos:vGastos,clientes:vClientes,campanhas:vCampanhas,stock:vStock,relatorio:vRel,equipa:vEquipaGrp})[S.tab]($("#view"));
+  ({entregas:vEntregas,vender:vVender,fecho:vFecho,caixa:vCaixa,ponto:vPonto,logistica:vLog,gastos:vGastos,clientes:vClientes,campanhas:vCampanhas,stock:vStock,relatorio:vRel,precos:vPrecos,equipa:vEquipaGrp})[S.tab]($("#view"));
 }
 
 /* ----- login ----- */
@@ -798,6 +798,76 @@ function logModal(r,after){
   $("#lsv",m).onclick=()=>save(body());
   const rc=$("#lrcv",m); if(rc) rc.onclick=async()=>{ const b=body(); b.status="Recebido"; if(!b.arrival_day) b.arrival_day=S.today; if(!b.pickup){ const p=await askBox("Quanto pagaste de levantamento (MZN)? Deixa vazio se ainda não sabes.","",{ok:"Guardar",cancel:"",num:true}); if(p) b.pickup=p.replace(/\D/g,""); } save(b); };
   const ld=$("#ldel",m); if(ld) ld.onclick=async()=>{ if(!await confirmBox("Apagar esta encomenda?",{ok:"Apagar",danger:true})) return; try{ await api("/logistics/"+r.id,{method:"DELETE"}); m.remove(); toast("Encomenda apagada"); after(); }catch(e){toast(e.message);} };
+  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  document.body.appendChild(m);
+}
+
+/* ----- preços (só gerência): custo real de cada peça, margem e preço sugerido ----- */
+const CUR_RATE=c=>c==="USD"?+(S.settings.usd_rate||65):c==="ZAR"?+(S.settings.zar_rate||3.5):1;
+const pct=n=>(Math.round(n*1000)/10).toString().replace(".",",")+"%";
+async function vPrecos(v){
+  const admin=S.user.role==="admin";
+  S.pq=S.pq||""; S.pf2=S.pf2||"todos";
+  v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Preços</h2>
+    <div class="row" style="flex-wrap:wrap">${admin?`<button class="btn sec" id="ptg">Margem alvo: ${Math.round(+(S.settings.target_margin||0.6)*100)}%</button>`:""}<button class="btn sec" id="pimp">Importar custos</button></div></div><div id="pb"><p class="empty">A carregar…</p></div></div>`;
+  let d; try{ d=await api("/costs"); }catch(e){ $("#pb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
+  const target=+(S.settings.target_margin||0.6);
+  const ords=d.orders, byO={}; ords.forEach(o=>byO[o.id]=o);
+  const pk=ords.filter(o=>o.pickup&&o.mzn), avgPk=pk.length?pk.reduce((a,o)=>a+o.pickup,0)/pk.reduce((a,o)=>a+o.mzn,0):0;
+  const C={}; d.rows.forEach(r=>C[r.product_id]=r);
+  const calc=p=>{ const c=C[p.id]; if(!c) return {p}; const o=c.log_id&&byO[c.log_id]; const lp=o&&o.pickup&&o.mzn?o.pickup/o.mzn:avgPk;
+    const base=c.unit*CUR_RATE(c.cur), landed=Math.round(base*(1+lp)), mg=p.price?(p.price-landed)/p.price:null, sug=Math.ceil(landed/(1-target)/50)*50;
+    return {p,c,o,lp,base:Math.round(base),landed,mg,sug,own:!!(o&&o.pickup&&o.mzn)}; };
+  const draw=()=>{ const q=norm(S.pq).trim(); const all=S.products.map(calc); const withC=all.filter(x=>x.c);
+    const low=withC.filter(x=>x.mg!=null&&x.mg<target);
+    const list=all.filter(x=>(S.pf2==="todos"||(S.pf2==="sem"?!x.c:S.pf2==="baixa"?x.c&&x.mg<target:!!x.c))&&(!q||norm(x.p.name+" "+(x.p.cat||"")).includes(q)));
+    const avgMg=withC.length?withC.reduce((a,x)=>a+(x.mg||0),0)/withC.length:null;
+    $("#pk").innerHTML=`<div class="kpi" style="border-color:var(--ink)"><small>Peças com custo</small><b>${withC.length} de ${all.length}</b><div class="small muted">custo da fatura + levantamento</div></div>
+      <div class="kpi"><small>Margem média</small><b>${avgMg==null?"—":pct(avgMg)}</b><div class="small muted">alvo ${Math.round(target*100)}%</div></div>
+      <div class="kpi"><small>Abaixo do alvo</small><b style="color:${low.length?"var(--red)":"inherit"}">${low.length}</b><div class="small muted">${low.length===1?"peça":"peças"} com margem baixa</div></div>
+      <div class="kpi"><small>Levantamento médio</small><b>${pct(avgPk)}</b><div class="small muted">usado quando a encomenda não tem</div></div>`;
+    $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Preço atual</th><th>Custo fatura</th><th>Levantamento</th><th>Custo final</th><th>Margem</th><th>Preço mínimo</th><th></th></tr>
+      ${list.map(x=>`<tr data-pc="${esc(x.p.id)}" style="cursor:pointer"><td><b>${esc(x.p.name)}</b><div class="small muted">${esc(x.p.cat||"")}</div></td><td class="fmt">${fmt(x.p.price)}</td>
+        ${x.c?`<td class="fmt">${x.c.cur==="MZN"?fmt(x.base):(x.c.cur==="USD"?usd(x.c.unit):zar(x.c.unit))}${x.c.cur!=="MZN"?`<div class="small muted">${fmt(x.base)}</div>`:""}</td>
+        <td class="fmt">${fmt(x.landed-x.base)}<div class="small muted">${pct(x.lp)}${x.own?"":" (média)"}</div></td><td class="fmt"><b>${fmt(x.landed)}</b></td>
+        <td class="fmt"><b style="color:${x.mg<target?"var(--red)":"var(--grn)"}">${x.mg==null?"—":pct(x.mg)}</b></td><td class="fmt">${fmt(x.sug)}<div class="small muted">p/ ${Math.round(target*100)}%</div></td>
+        <td>${admin&&x.sug>x.p.price?`<button class="btn sec" data-acc="${esc(x.p.id)}" style="min-height:36px;padding:6px 12px">Aceitar</button>`:""}</td>`
+        :`<td colspan="6" class="small muted">Sem custo — toca para adicionar</td>`}</tr>`).join("")}</table></div>`:`<p class="empty">Nada para mostrar.</p>`;
+    $$("[data-pc]").forEach(t=>t.onclick=e=>{ if(e.target.closest("[data-acc]")) return; costModal(S.products.find(p=>p.id===t.dataset.pc),C[t.dataset.pc],ords,()=>vPrecos(v)); });
+    $$("[data-acc]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const x=calc(S.products.find(p=>p.id===b.dataset.acc));
+      if(!await confirmBox(`Subir o preço de ${x.p.name} de ${fmt(x.p.price)} para ${fmt(x.sug)}? (margem ${Math.round(target*100)}%)`,{ok:"Mudar preço"})) return;
+      const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; pp[x.p.id]=x.sug;
+      try{ await api("/settings",{method:"PUT",body:{prices:JSON.stringify(pp)}}); S.settings.prices=JSON.stringify(pp); x.p.price=x.sug; toast("Preço atualizado"); draw(); }catch(err){toast(err.message);} });
+  };
+  $("#pb").innerHTML=`<div class="kpis" id="pk" style="margin-top:12px"></div>
+    <div class="srch"><input id="pq" placeholder="Pesquisar peça…" value="${esc(S.pq)}"><div class="cats">${[["todos","Todas"],["com","Com custo"],["sem","Sem custo"],["baixa","Margem baixa"]].map(([k,l])=>`<button class="chip ${S.pf2===k?"on":""}" data-pf="${k}">${l}</button>`).join("")}</div></div><div id="pl"></div>`;
+  $("#pq").oninput=e=>{S.pq=e.target.value;draw();};
+  $$("[data-pf]").forEach(b=>b.onclick=()=>{S.pf2=b.dataset.pf;$$("[data-pf]").forEach(x=>x.classList.toggle("on",x===b));draw();});
+  const tg=$("#ptg"); if(tg) tg.onclick=async()=>{ const r=await askBox("Margem alvo (% do preço de venda que fica como lucro bruto):",Math.round(target*100),{ok:"Guardar",num:true}); if(r==null) return;
+    const t=Math.min(95,Math.max(5,+String(r).replace(",",".")||60))/100; try{ await api("/settings",{method:"PUT",body:{target_margin:t}}); S.settings.target_margin=t; vPrecos(v);}catch(e){toast(e.message);} };
+  $("#pimp").onclick=async()=>{ const t=await askBox("Cola as linhas: id_da_peça; preço unitário; moeda (USD/ZAR/MZN); nº da encomenda (opcional). Uma por linha.","",{ok:"Importar"}); if(!t) return;
+    const rows=t.split(/\n|\|/).map(l=>l.split(/[;\t]/).map(x=>x.trim())).filter(x=>x[0]&&x[1]).map(([product_id,unit,cur,log_id])=>({product_id,unit:unit.replace(",","."),cur:(cur||"USD").toUpperCase(),log_id:log_id||null}));
+    const bad=rows.filter(r=>!S.products.some(p=>p.id===r.product_id)); if(bad.length){ toast("Peças desconhecidas: "+bad.map(r=>r.product_id).join(", ")); return; }
+    try{ const r=await api("/costs/import",{method:"POST",body:{rows}}); toast(`${r.n} custos importados`); vPrecos(v);}catch(e){toast(e.message);} };
+  draw();
+}
+function costModal(p,c,ords,after){
+  c=c||{unit:"",cur:"USD",log_id:null,notes:""}; let cur=c.cur||"USD";
+  const m=document.createElement("div"); m.className="mod";
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>${esc(p.name)}</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    <div class="small muted">Preço atual ${fmt(p.price)}</div>
+    <label class="l">Preço unitário na fatura</label><input class="f" id="c_unit" inputmode="decimal" value="${c.unit===""?"":String(c.unit).replace(".",",")}" placeholder="ex: 2,10">
+    <label class="l">Moeda</label><div class="opts">${["USD","ZAR","MZN"].map(x=>`<button class="opt ${cur===x?"on":""}" data-cur="${x}">${x}</button>`).join("")}</div>
+    <label class="l">Encomenda (para o levantamento e a fatura)</label><select class="f" id="c_log"><option value="">— usar levantamento médio —</option>${ords.map(o=>`<option value="${o.id}" ${+c.log_id===o.id?"selected":""}>${esc(o.name)} · ${o.order_day?dmy(o.order_day):""}${o.has_invoice?" · fatura":""}</option>`).join("")}</select>
+    <div class="row" style="margin-top:8px"><button class="btn sec" id="c_inv">Ver fatura</button></div>
+    <label class="l">Notas</label><input class="f" id="c_notes" value="${esc(c.notes||"")}">
+    <button class="btn" id="c_sv" style="width:100%;margin-top:14px">Guardar</button>${c.product_id?`<button class="btn sec" id="c_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar custo</button>`:""}</div>`;
+  $$("[data-cur]",m).forEach(b=>b.onclick=()=>{cur=b.dataset.cur;$$("[data-cur]",m).forEach(x=>x.classList.toggle("on",x===b));});
+  const sync=()=>{ const o=ords.find(x=>x.id===+$("#c_log",m).value); $("#c_inv",m).style.display=o&&o.has_invoice?"":"none"; }; $("#c_log",m).onchange=sync; sync();
+  $("#c_inv",m).onclick=async()=>{ try{ const x=await api(`/logistics/${$("#c_log",m).value}/invoice`); const b=await (await fetch(x.data)).blob(); window.open(URL.createObjectURL(b),"_blank"); }catch(e){toast(e.message);} };
+  const put=async unit=>{ try{ await api("/costs/"+encodeURIComponent(p.id),{method:"PUT",body:{unit,cur,log_id:$("#c_log",m).value||null,notes:$("#c_notes",m).value.trim()}}); m.remove(); toast(unit===""?"Custo apagado":"Custo guardado"); after(); }catch(e){toast(e.message);} };
+  $("#c_sv",m).onclick=()=>{ const u=$("#c_unit",m).value.trim().replace(",","."); if(!(+u>0)){ toast("Escreve o preço unitário"); return; } put(u); };
+  const dl=$("#c_del",m); if(dl) dl.onclick=async()=>{ if(await confirmBox("Apagar o custo desta peça?",{ok:"Apagar",danger:true})) put(""); };
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m);
 }

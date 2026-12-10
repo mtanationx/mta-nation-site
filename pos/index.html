@@ -277,13 +277,34 @@ const S={token:LS.get("posTok",null),user:null,products:[],stock:{},users:[],set
 function stk(id,cor,size){const r=S.stock[`${id}|${cor}|${size}`];return r==null?null:r;}
 function stkTotal(id){let n=0,any=false,full=true;for(const k in S.stock){if(k.startsWith(id+"|")){any=true;const v=S.stock[k];if(v==null)full=false;else n+=v;}}return any&&full?n:null;}
 
+/* cache dos pedidos GET: o separador abre logo com os últimos dados e atualiza em segundo plano */
+const AC={}, NOC=/^\/(boot|status|login|logout|setup|customers\/lookup)|photo/;
+let viewPaths=new Set();
+async function apiFresh(path){
+  const r=await fetch("/api"+path,{headers:S.token?{authorization:"Bearer "+S.token}:{}});
+  if(!r.ok) return; const t=JSON.stringify(await r.json()), c=AC[path];
+  if(!c||c.t===t){ if(c) c.at=Date.now(); return; }
+  AC[path]={t,at:Date.now()};
+  // só redesenha se este pedido pertence ao ecrã aberto e ninguém está a escrever ou com uma janela aberta
+  const ae=document.activeElement;
+  if(viewPaths.has(path)&&!$(".mod")&&!(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))) render();
+}
 async function api(path,opt={}){
+  const get=!opt.method||opt.method==="GET";
+  if(!get){ for(const k in AC) delete AC[k]; if(path==="/login") S.pf=0; }
+  else if(!NOC.test(path)){
+    viewPaths.add(path);
+    const c=AC[path];
+    if(c){ if(Date.now()-c.at>1500&&!c.busy){ c.busy=1; apiFresh(path).catch(()=>{}).finally(()=>{c.busy=0;}); } return JSON.parse(c.t); }
+  }
   const r=await fetch("/api"+path,{method:opt.method||"GET",headers:{"content-type":"application/json",...(S.token?{authorization:"Bearer "+S.token}:{})},body:opt.body?JSON.stringify(opt.body):undefined});
   let d={}; try{d=await r.json()}catch(e){}
   if(r.status===401&&path!=="/login"){S.token=null;LS.set("posTok",null);render();throw new Error(d.error||"Sessão expirada");}
   if(!r.ok) throw new Error(d.error||("Erro "+r.status));
+  if(get&&!NOC.test(path)) AC[path]={t:JSON.stringify(d),at:Date.now()};
   return d;
 }
+function prefetch(){ if(!S.user||S.pf) return; S.pf=1; const t=S.today; ["/sales?day="+t,"/cash","/close?day="+t].forEach(p=>api(p).catch(()=>{})); }
 async function boot(){
   const pj=S.products.length?null:fetch("products.json",{cache:"no-cache"}).then(r=>r.json()); // em paralelo com /boot
   const d=await api("/boot"); S.user=d.user; S.users=d.users; S.settings=d.settings; S.today=d.today; S.day=S.day||d.today;
@@ -322,7 +343,8 @@ function render(){
   $("#mclk").onclick=()=>{$("#msheet").classList.add("hide");$("#clk").click();};
   $("#mout").onclick=()=>$("#out").click();
   $("#clk").onclick=clockModal;
-  $("#out").onclick=async()=>{try{await api("/logout",{method:"POST"})}catch(e){} S.token=null;S.user=null;LS.set("posTok",null);render();};
+  $("#out").onclick=async()=>{try{await api("/logout",{method:"POST"})}catch(e){} S.token=null;S.user=null;S.pf=0;for(const k in AC) delete AC[k];LS.set("posTok",null);render();};
+  viewPaths=new Set(); setTimeout(prefetch,300);
   ({entregas:vEntregas,vender:vVender,fecho:vFecho,caixa:vCaixa,ponto:vPonto,logistica:vLog,gastos:vGastos,clientes:vClientes,campanhas:vCampanhas,stock:vStock,relatorio:vRel,equipa:vEquipaGrp})[S.tab]($("#view"));
 }
 

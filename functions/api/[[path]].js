@@ -362,10 +362,16 @@ export async function onRequest(ctx) {
   }
   if (path === "/sales" && m === "GET") {
     const day = url.searchParams.get("day") || today();
-    const sales = await saleDetail(db, "s.day=?", [day]);
-    const ro = await db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`).first();
+    // uma só ida à base de dados (D1 batch) em vez de 4 pedidos seguidos
+    const [sR, iR, roR, eR] = await db.batch([
+      db.prepare(`SELECT s.*, u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE s.day=? ORDER BY s.id`).bind(day),
+      db.prepare(`SELECT * FROM sale_items WHERE sale_id IN (SELECT id FROM sales WHERE day=?) ORDER BY id`).bind(day),
+      db.prepare(`SELECT v FROM settings WHERE k='receipt_offset'`),
+      db.prepare(`SELECT e.*, u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.day=? ORDER BY e.id`).bind(day)]);
+    const sales = sR.results, items = iR.results, ro = roR.results[0];
+    sales.forEach(s => s.items = items.filter(i => i.sale_id === s.id));
     if (ro) sales.forEach(x => { if (!x.receipt && !x.imported && x.id + +ro.v >= 224) x.receipt = x.id + +ro.v; });
-    const expenses = (await db.prepare(`SELECT e.*, u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.day=? ORDER BY e.id`).bind(day).all()).results;
+    const expenses = eR.results;
     return json({ day, sales, expenses });
   }
   const voidM = path.match(/^\/sales\/(\d+)\/void$/);
@@ -449,18 +455,17 @@ export async function onRequest(ctx) {
   }
 
   // Fecho do dia (contagem da gaveta)
-  const cashBalance = async () => {
-    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t FROM sales WHERE void=0 AND imported=0 AND payment='Cash'`).first();
-    const exp = await db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE paid_cash=1`).first();
-    const mv = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) t FROM cash_moves`).first();
-    return inn.t - exp.t + mv.t;
-  };
+  const cashBalQ = () => db.prepare(`SELECT (SELECT COALESCE(SUM(subtotal+delivery),0) FROM sales WHERE void=0 AND imported=0 AND payment='Cash') - (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE paid_cash=1) + (SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) FROM cash_moves) t`);
+  const cashBalance = async () => (await cashBalQ().first()).t;
   if (path === "/close" && m === "GET") {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") || "") ? url.searchParams.get("day") : today();
-    const c = await db.prepare(`SELECT c.*, u.name by_name FROM day_close c LEFT JOIN users u ON u.id=c.user_id WHERE c.day=?`).bind(day).first();
-    let after = 0;
-    if (c) after = (await db.prepare(`SELECT COUNT(*) n FROM sales WHERE day=? AND void=0 AND ts>?`).bind(day, c.ts).first()).n;
-    return json({ close: c || null, after, balance: day === today() ? await cashBalance() : null });
+    const [cR, aR, bR] = await db.batch([
+      db.prepare(`SELECT c.*, u.name by_name FROM day_close c LEFT JOIN users u ON u.id=c.user_id WHERE c.day=?`).bind(day),
+      db.prepare(`SELECT COUNT(*) n FROM sales WHERE day=? AND void=0 AND ts>(SELECT ts FROM day_close WHERE day=?)`).bind(day, day),
+      cashBalQ()]);
+    const c = cR.results[0];
+    const after = c ? aR.results[0].n : 0;
+    return json({ close: c || null, after, balance: day === today() ? bR.results[0].t : null });
   }
   if (path === "/close" && m === "POST") {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(body.day || "") ? body.day : today();
@@ -1098,15 +1103,18 @@ export async function onRequest(ctx) {
 
   // Caixa (cash na loja)
   if (path === "/cash" && m === "GET") {
-    const last = await db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id WHERE c.type='recolha' ORDER BY c.id DESC LIMIT 1`).first();
+    // tudo numa só ida à base de dados; "desde" = última recolha (por id, como antes)
+    const SINCE = `COALESCE((SELECT ts FROM cash_moves WHERE type='recolha' ORDER BY id DESC LIMIT 1),0)`;
+    const [lR, bR, sR, eR, mR] = await db.batch([
+      db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id WHERE c.type='recolha' ORDER BY c.id DESC LIMIT 1`),
+      cashBalQ(),
+      db.prepare(`SELECT s.id,s.day,s.ts,s.subtotal,s.delivery,s.customer,u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.payment='Cash' AND s.ts>${SINCE} ORDER BY s.id`),
+      db.prepare(`SELECT e.id,e.day,e.ts,e.type,e.amount,e.notes,u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.paid_cash=1 AND e.ts>${SINCE} ORDER BY e.id`),
+      db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.id DESC LIMIT 30`)]);
+    const last = lR.results[0] || null;
     const since = last ? last.ts : 0;
-    const inn = await db.prepare(`SELECT COALESCE(SUM(subtotal+delivery),0) t, COUNT(*) n FROM sales WHERE void=0 AND imported=0 AND payment='Cash'`).first();
-    const exp = await db.prepare(`SELECT COALESCE(SUM(amount),0) t FROM expenses WHERE paid_cash=1`).first();
-    const mv = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN type='recolha' THEN -amount ELSE amount END),0) t FROM cash_moves`).first();
-    const balance = inn.t - exp.t + mv.t;
-    const sales = (await db.prepare(`SELECT s.id,s.day,s.ts,s.subtotal,s.delivery,s.customer,u.name AS seller FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.payment='Cash' AND s.ts>? ORDER BY s.id`).bind(since).all()).results;
-    const expenses = (await db.prepare(`SELECT e.id,e.day,e.ts,e.type,e.amount,e.notes,u.name AS by_name FROM expenses e LEFT JOIN users u ON u.id=e.user_id WHERE e.paid_cash=1 AND e.ts>? ORDER BY e.id`).bind(since).all()).results;
-    const moves = (await db.prepare(`SELECT c.*, u.name AS by_name FROM cash_moves c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.id DESC LIMIT 30`).all()).results;
+    const balance = bR.results[0].t;
+    const sales = sR.results, expenses = eR.results, moves = mR.results;
     return json({ balance, since, last, sales, expenses, moves });
   }
   if (path === "/cash" && m === "POST") {

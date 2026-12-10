@@ -27,6 +27,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS logistics_files(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS product_costs(product_id TEXT PRIMARY KEY, unit REAL NOT NULL, cur TEXT NOT NULL DEFAULT 'USD', log_id INTEGER, notes TEXT, ts INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS cost_parts(sku TEXT PRIMARY KEY, name TEXT NOT NULL, cat TEXT, supplier TEXT, link TEXT, unit REAL, cur TEXT NOT NULL DEFAULT 'CNY', weight REAL, weight_est INTEGER NOT NULL DEFAULT 0, pack REAL, other REAL, notes TEXT, ts INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS product_pack(product_id TEXT NOT NULL, cor TEXT NOT NULL, pack REAL NOT NULL, PRIMARY KEY(product_id,cor))`,
   `CREATE TABLE IF NOT EXISTS cost_sets(code TEXT PRIMARY KEY, name TEXT NOT NULL, price REAL, notes TEXT, ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS product_recipe(product_id TEXT NOT NULL, cor TEXT NOT NULL, sku TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1, PRIMARY KEY(product_id,cor,sku))`,
   `CREATE TABLE IF NOT EXISTS logistics_invoices(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL, name TEXT)`,
@@ -1038,13 +1039,14 @@ export async function onRequest(ctx) {
     }
     // vendas dos últimos 90 dias por produto e cor (para média por mês)
     const since = mzDay(Date.now() - 90 * 864e5);
-    const [pR, rR, oR, sR, vR, fR] = await db.batch([db.prepare(`SELECT * FROM cost_parts ORDER BY cat, sku`), db.prepare(`SELECT * FROM product_recipe ORDER BY product_id, cor, sku`), db.prepare(`SELECT * FROM product_costs`),
+    const [pR, rR, oR, sR, vR, fR, kR] = await db.batch([db.prepare(`SELECT * FROM cost_parts ORDER BY cat, sku`), db.prepare(`SELECT * FROM product_recipe ORDER BY product_id, cor, sku`), db.prepare(`SELECT * FROM product_costs`),
       db.prepare(`SELECT * FROM cost_sets ORDER BY code`),
       db.prepare(`SELECT i.product_id, i.cor, SUM(i.qty) q, SUM(i.qty*i.unit_price) v FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day>=? AND i.product_id<>'hist' GROUP BY i.product_id, i.cor`).bind(since),
-      db.prepare(`SELECT MIN(s.day) d FROM sales s JOIN sale_items i ON i.sale_id=s.id WHERE s.void=0 AND s.day>=? AND i.product_id<>'hist'`).bind(since)]);
+      db.prepare(`SELECT MIN(s.day) d FROM sales s JOIN sale_items i ON i.sale_id=s.id WHERE s.void=0 AND s.day>=? AND i.product_id<>'hist'`).bind(since),
+      db.prepare(`SELECT * FROM product_pack`)]);
     // média por mês: vendas registadas no POS (o histórico importado não tem produto, só texto) a dividir pelos dias desde a primeira venda na janela
     const days = fR.results[0] && fR.results[0].d ? Math.max(7, Math.round((Date.parse(today()) - Date.parse(fR.results[0].d)) / 864e5) + 1) : 90;
-    return json({ parts: pR.results, recipes: rR.results, old: oR.results, sets: sR.results, sales: vR.results, days });
+    return json({ parts: pR.results, recipes: rR.results, old: oR.results, sets: sR.results, sales: vR.results, days, packs: kR.results });
   }
   const cpM = path.match(/^\/costs\/parts\/([\w.-]+)$/);
   if (cpM && m === "PUT") {
@@ -1066,6 +1068,14 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
 
+  // embalagem de cada produto/cor (ou conjunto: product_id 'set:CODE', cor '-'); vazio = usa a embalagem padrão
+  if (path === "/costs/pack" && m === "PUT") {
+    const b = body || {}, pid = String(b.product_id || "").slice(0, 60), cor = String(b.cor || "-").slice(0, 10), v = numN(b.pack);
+    if (!pid) return err("Falta o produto");
+    if (v == null) await db.prepare(`DELETE FROM product_pack WHERE product_id=? AND cor=?`).bind(pid, cor).run();
+    else await db.prepare(`INSERT INTO product_pack(product_id,cor,pack) VALUES(?,?,?) ON CONFLICT(product_id,cor) DO UPDATE SET pack=excluded.pack`).bind(pid, cor, v).run();
+    return json({ ok: true });
+  }
   const csM = path.match(/^\/costs\/sets\/([\w.-]+)$/);
   if (csM && m === "PUT") {
     const code = csM[1].toUpperCase().slice(0, 40), b = body || {};
@@ -1079,7 +1089,7 @@ export async function onRequest(ctx) {
     return json({ ok: true, code });
   }
   if (csM && m === "DELETE") {
-    await db.batch([db.prepare(`DELETE FROM product_recipe WHERE product_id=?`).bind("set:" + csM[1]), db.prepare(`DELETE FROM cost_sets WHERE code=?`).bind(csM[1])]);
+    await db.batch([db.prepare(`DELETE FROM product_recipe WHERE product_id=?`).bind("set:" + csM[1]), db.prepare(`DELETE FROM product_pack WHERE product_id=?`).bind("set:" + csM[1]), db.prepare(`DELETE FROM cost_sets WHERE code=?`).bind(csM[1])]);
     return json({ ok: true });
   }
 
@@ -1089,7 +1099,7 @@ export async function onRequest(ctx) {
     const T = { "Vendas": "SELECT s.*, u.name AS vendedor FROM sales s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.id", "Artigos vendidos": "SELECT * FROM sale_items ORDER BY id",
       "Despesas": "SELECT * FROM expenses ORDER BY id", "Givings": "SELECT * FROM giving ORDER BY id", "Caixa": "SELECT * FROM cash_moves ORDER BY id", "Fechos": "SELECT * FROM day_close ORDER BY day",
       "Stock": "SELECT * FROM stock ORDER BY product_id,cor,size", "Movimentos stock": "SELECT * FROM stock_log ORDER BY id", "Logística": "SELECT * FROM logistics ORDER BY id",
-      "Peças (custos)": "SELECT * FROM cost_parts ORDER BY sku", "Produtos = peças": "SELECT * FROM product_recipe ORDER BY product_id,cor,sku", "Conjuntos": "SELECT * FROM cost_sets ORDER BY code", "Clientes": "SELECT * FROM customers ORDER BY id",
+      "Peças (custos)": "SELECT * FROM cost_parts ORDER BY sku", "Produtos = peças": "SELECT * FROM product_recipe ORDER BY product_id,cor,sku", "Conjuntos": "SELECT * FROM cost_sets ORDER BY code", "Embalagens": "SELECT * FROM product_pack ORDER BY product_id,cor", "Clientes": "SELECT * FROM customers ORDER BY id",
       "Reservas": "SELECT * FROM reservations ORDER BY id", "Entregas": "SELECT * FROM deliveries ORDER BY id", "Avaliações": "SELECT * FROM reviews ORDER BY id", "Campanhas": "SELECT * FROM campaigns ORDER BY id",
       "Ponto": "SELECT * FROM shifts ORDER BY id", "Equipa": "SELECT id,name,role,commission,active,created FROM users ORDER BY id", "Configurações": "SELECT * FROM settings WHERE k NOT LIKE '%token%' AND k NOT LIKE '%secret%' AND k NOT LIKE '%key%' ORDER BY k" };
     const names = Object.keys(T), res = await db.batch(names.map(n => db.prepare(T[n])));

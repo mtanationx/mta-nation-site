@@ -307,9 +307,9 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
   if (path === "/boot" && m === "GET") {
-    const stock = (await db.prepare(`SELECT product_id,cor,size,qty FROM stock`).all()).results;
-    const users = (await db.prepare(`SELECT id,name,role,commission,active,ot_rate, (pin_hash LIKE 'hist-%') hist FROM users ORDER BY id`).all()).results;
-    const settings = Object.fromEntries((await db.prepare(`SELECT k,v FROM settings`).all()).results.map(r => [r.k, r.v]));
+    const [rs, ru, rg] = await db.batch([db.prepare(`SELECT product_id,cor,size,qty FROM stock`), db.prepare(`SELECT id,name,role,commission,active,ot_rate, (pin_hash LIKE 'hist-%') hist FROM users ORDER BY id`), db.prepare(`SELECT k,v FROM settings`)]);
+    const stock = rs.results, users = ru.results;
+    const settings = Object.fromEntries(rg.results.map(r => [r.k, r.v]));
     return json({ user, stock, users, settings, today: today() });
   }
 
@@ -1205,18 +1205,23 @@ export async function onRequest(ctx) {
   if (path === "/report" && m === "GET") {
     if (!admin) return err("Só o admin", 403);
     const from = url.searchParams.get("from") || today(), to = url.searchParams.get("to") || today();
-    const byDay = (await db.prepare(`SELECT day, COUNT(*) n, SUM(subtotal) total, SUM(delivery) delivery FROM sales WHERE void=0 AND day BETWEEN ? AND ? GROUP BY day ORDER BY day`).bind(from, to).all()).results;
-    const topPos = (await db.prepare(`SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.unit_price) total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id<>'hist' GROUP BY i.product_id`).bind(from, to).all()).results;
-    const histItems = (await db.prepare(`SELECT i.name, i.qty*i.unit_price total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id='hist'`).bind(from, to).all()).results;
+    const prP = env.ASSETS.fetch(new URL("/pos/products.json", req.url)).then(r => r.json()).catch(() => []);
+    const [r1, r2, r3, r4, r5] = await db.batch([
+      db.prepare(`SELECT day, COUNT(*) n, SUM(subtotal) total, SUM(delivery) delivery FROM sales WHERE void=0 AND day BETWEEN ? AND ? GROUP BY day ORDER BY day`).bind(from, to),
+      db.prepare(`SELECT i.product_id, i.name, SUM(i.qty) qty, SUM(i.qty*i.unit_price) total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id<>'hist' GROUP BY i.product_id`).bind(from, to),
+      db.prepare(`SELECT i.name, i.qty*i.unit_price total FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day BETWEEN ? AND ? AND i.product_id='hist'`).bind(from, to),
+      db.prepare(`SELECT u.id, u.name, u.role, u.commission, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to),
+      db.prepare(`SELECT s.id, s.day, s.ts, s.subtotal, s.delivery, s.payment, s.receipt, u.name seller, (SELECT GROUP_CONCAT(name, ' + ') FROM sale_items WHERE sale_id=s.id) items FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.day BETWEEN ? AND ? ORDER BY s.id`).bind(from, to),
+    ]);
+    const byDay = r1.results, topPos = r2.results, histItems = r3.results;
     const acc = {};
     const add = (key, label, qty, total) => { const a = acc[key] = acc[key] || { name: label, qty: 0, total: 0 }; a.qty += qty; a.total += total; };
-    let PR = {}; try { (await (await env.ASSETS.fetch(new URL("/pos/products.json", req.url))).json()).forEach(p => PR[p.id] = p); } catch (e) {}
+    let PR = {}; try { (await prP).forEach(p => PR[p.id] = p); } catch (e) {}
     const PFX = { "Colar com Pingente": "Colar", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Brincos": "", "Pérolas": "", "Magnolia": "Anel Magnolia" };
     topPos.forEach(r => { const p = PR[r.product_id]; let nm = r.name; if (p) { const pf = PFX[p.cat] || ""; nm = pf && !histKey(p.name).startsWith(histKey(pf).split(" ")[0]) ? pf + " " + p.name : p.name; } add(histKey(nm), nm, r.qty, r.total); });
     histItems.forEach(r => { const ps = histParts(r.name); const tq = ps.reduce((a, x) => a + x.qty, 0) || 1; ps.forEach(x => add(x.key, x.label, x.qty, r.total * x.qty / tq)); });
     const top = Object.values(acc).map(x => ({ ...x, total: Math.round(x.total) })).sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 25);
-    const bySeller = (await db.prepare(`SELECT u.id, u.name, u.role, u.commission, COUNT(*) n, SUM(s.subtotal) total FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.day BETWEEN ? AND ? GROUP BY u.id ORDER BY total DESC`).bind(from, to).all()).results;
-    const posSales = (await db.prepare(`SELECT s.id, s.day, s.ts, s.subtotal, s.delivery, s.payment, s.receipt, u.name seller, (SELECT GROUP_CONCAT(name, ' + ') FROM sale_items WHERE sale_id=s.id) items FROM sales s JOIN users u ON u.id=s.user_id WHERE s.void=0 AND s.imported=0 AND s.day BETWEEN ? AND ? ORDER BY s.id`).bind(from, to).all()).results;
+    const bySeller = r4.results, posSales = r5.results;
     return json({ from, to, byDay, top, bySeller, posSales });
   }
 

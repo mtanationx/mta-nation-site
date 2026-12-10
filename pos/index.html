@@ -285,9 +285,10 @@ async function api(path,opt={}){
   return d;
 }
 async function boot(){
+  const pj=S.products.length?null:fetch("products.json",{cache:"no-cache"}).then(r=>r.json()); // em paralelo com /boot
   const d=await api("/boot"); S.user=d.user; S.users=d.users; S.settings=d.settings; S.today=d.today; S.day=S.day||d.today;
   S.stock={}; d.stock.forEach(r=>S.stock[`${r.product_id}|${r.cor}|${r.size}`]=r.qty);
-  if(!S.products.length) S.products=await (await fetch("products.json",{cache:"no-cache"})).json();
+  if(pj) S.products=await pj;
   const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; S.products.forEach(p=>{ if(pp[p.id]!=null) p.price=+pp[p.id]; });
 }
 

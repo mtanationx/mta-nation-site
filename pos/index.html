@@ -345,6 +345,7 @@ function render(){
   $("#clk").onclick=clockModal;
   $("#out").onclick=async()=>{try{await api("/logout",{method:"POST"})}catch(e){} S.token=null;S.user=null;S.pf=0;for(const k in AC) delete AC[k];LS.set("posTok",null);render();};
   viewPaths=new Set(); setTimeout(prefetch,300);
+  if(!S.expNag&&exportDue()){ S.expNag=1; setTimeout(()=>toast("Está na altura da cópia de segurança do mês: Relatório › Exportar cópia"),1200); }
   ({entregas:vEntregas,vender:vVender,fecho:vFecho,caixa:vCaixa,ponto:vPonto,logistica:vLog,gastos:vGastos,clientes:vClientes,campanhas:vCampanhas,stock:vStock,relatorio:vRel,precos:vPrecos,equipa:vEquipaGrp})[S.tab]($("#view"));
 }
 
@@ -808,76 +809,137 @@ function logModal(r,after){
   document.body.appendChild(m);
 }
 
-/* ----- preços (só gerência): custo real de cada peça, margem e preço sugerido ----- */
-const CUR_RATE=c=>c==="USD"?+(S.settings.usd_rate||65):c==="ZAR"?+(S.settings.zar_rate||3.5):1;
+/* ----- preços (só gerência): peças do fornecedor → custo real de cada produto, margem e preço mínimo ----- */
+const PCURS=["CNY","USD","ZAR","EUR","MZN"];
+const PRATE=c=>({USD:+(S.settings.usd_rate||65),ZAR:+(S.settings.zar_rate||3.5),CNY:+(S.settings.cny_rate||9.57),EUR:+(S.settings.eur_rate||68.8),MZN:1})[c]||1;
 const pct=n=>(Math.round(n*1000)/10).toString().replace(".",",")+"%";
+const mt2=n=>{ const v=Math.round((+n||0)*100)/100, [i,d]=v.toFixed(2).split("."); return i.replace(/\B(?=(\d{3})+(?!\d))/g,".")+(d!=="00"?","+d:"")+" MT"; };
+const inUSD=n=>usd((+n||0)/PRATE("USD"));
+const partCost=p=>{ const fk=+(S.settings.freight_kg||1900); const base=(+p.unit||0)*PRATE(p.cur), fr=p.weight!=null?p.weight*fk/1000:0;
+  return {base,fr,extra:(+p.pack||0)+(+p.other||0),real:base+fr+(+p.pack||0)+(+p.other||0),noW:p.weight==null}; };
+const corsOf=p=>p.mats?[["ouro","Dourado"],["prata","Prateado"]]:[["-",""]];
 async function vPrecos(v){
   const admin=S.user.role==="admin";
-  S.pq=S.pq||""; S.pf2=S.pf2||"todos";
+  S.pv=S.pv||"prod"; S.pq=S.pq||""; S.pf2=S.pf2||"com";
   v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Preços</h2>
-    <div class="row" style="flex-wrap:wrap">${admin?`<button class="btn sec" id="ptg">Margem alvo: ${Math.round(+(S.settings.target_margin||0.6)*100)}%</button>`:""}<button class="btn sec" id="pimp">Importar custos</button></div></div><div id="pb"><p class="empty">A carregar…</p></div></div>`;
+    <div class="row" style="flex-wrap:wrap">${admin?`<button class="btn sec" id="pcfg">Câmbio, frete e IVA</button>`:""}<button class="btn" id="pnew">+ Peça</button></div></div><div id="pb"><p class="empty">A carregar…</p></div></div>`;
   let d; try{ d=await api("/costs"); }catch(e){ $("#pb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
-  const target=+(S.settings.target_margin||0.6);
-  const ords=d.orders, byO={}; ords.forEach(o=>byO[o.id]=o);
-  ords.forEach(o=>{ o.ship=o.parent_id&&byO[o.parent_id]?byO[o.parent_id]:o; }); ords.forEach(o=>{ if(o.ship===o) o.shipMzn=ords.filter(k=>k.ship===o).reduce((a,k)=>a+(k.mzn||0),0); });
-  const pk=ords.filter(o=>o.ship===o&&o.pickup&&o.shipMzn), avgPk=pk.length?pk.reduce((a,o)=>a+o.pickup,0)/pk.reduce((a,o)=>a+o.shipMzn,0):0;
-  const C={}; d.rows.forEach(r=>C[r.product_id]=r);
-  const calc=p=>{ const c=C[p.id]; if(!c) return {p}; const o=c.log_id&&byO[c.log_id]&&byO[c.log_id].ship; const lp=o&&o.pickup&&o.shipMzn?o.pickup/o.shipMzn:avgPk;
-    const base=c.unit*CUR_RATE(c.cur), landed=Math.round(base*(1+lp)), mg=p.price?(p.price-landed)/p.price:null, sug=Math.ceil(landed/(1-target)/50)*50;
-    return {p,c,o,lp,base:Math.round(base),landed,mg,sug,own:!!(o&&o.pickup&&o.shipMzn)}; };
-  const draw=()=>{ const q=norm(S.pq).trim(); const all=S.products.map(calc); const withC=all.filter(x=>x.c);
-    const low=withC.filter(x=>x.mg!=null&&x.mg<target);
-    const list=all.filter(x=>(S.pf2==="todos"||(S.pf2==="sem"?!x.c:S.pf2==="baixa"?x.c&&x.mg<target:!!x.c))&&(!q||norm(x.p.name+" "+(x.p.cat||"")).includes(q)));
-    const avgMg=withC.length?withC.reduce((a,x)=>a+(x.mg||0),0)/withC.length:null;
-    $("#pk").innerHTML=`<div class="kpi" style="border-color:var(--ink)"><small>Peças com custo</small><b>${withC.length} de ${all.length}</b><div class="small muted">custo da fatura + levantamento</div></div>
-      <div class="kpi"><small>Margem média</small><b>${avgMg==null?"—":pct(avgMg)}</b><div class="small muted">alvo ${Math.round(target*100)}%</div></div>
-      <div class="kpi"><small>Abaixo do alvo</small><b style="color:${low.length?"var(--red)":"inherit"}">${low.length}</b><div class="small muted">${low.length===1?"peça":"peças"} com margem baixa</div></div>
-      <div class="kpi"><small>Levantamento médio</small><b>${pct(avgPk)}</b><div class="small muted">usado quando a encomenda não tem</div></div>`;
-    $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Preço atual</th><th>Custo fatura</th><th>Levantamento</th><th>Custo final</th><th>Margem</th><th>Preço mínimo</th><th></th></tr>
-      ${list.map(x=>`<tr data-pc="${esc(x.p.id)}" style="cursor:pointer"><td><b>${esc(x.p.name)}</b><div class="small muted">${esc(x.p.cat||"")}</div></td><td class="fmt">${fmt(x.p.price)}</td>
-        ${x.c?`<td class="fmt">${x.c.cur==="MZN"?fmt(x.base):(x.c.cur==="USD"?usd(x.c.unit):zar(x.c.unit))}${x.c.cur!=="MZN"?`<div class="small muted">${fmt(x.base)}</div>`:""}</td>
-        <td class="fmt">${fmt(x.landed-x.base)}<div class="small muted">${pct(x.lp)}${x.own?"":" (média)"}</div></td><td class="fmt"><b>${fmt(x.landed)}</b></td>
-        <td class="fmt"><b style="color:${x.mg<target?"var(--red)":"var(--grn)"}">${x.mg==null?"—":pct(x.mg)}</b></td><td class="fmt">${fmt(x.sug)}<div class="small muted">p/ ${Math.round(target*100)}%</div></td>
-        <td>${admin&&x.sug>x.p.price?`<button class="btn sec" data-acc="${esc(x.p.id)}" style="min-height:36px;padding:6px 12px">Aceitar</button>`:""}</td>`
-        :`<td colspan="6" class="small muted">Sem custo — toca para adicionar</td>`}</tr>`).join("")}</table></div>`:`<p class="empty">Nada para mostrar.</p>`;
-    $$("[data-pc]").forEach(t=>t.onclick=e=>{ if(e.target.closest("[data-acc]")) return; costModal(S.products.find(p=>p.id===t.dataset.pc),C[t.dataset.pc],ords,()=>vPrecos(v)); });
-    $$("[data-acc]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const x=calc(S.products.find(p=>p.id===b.dataset.acc));
-      if(!await confirmBox(`Subir o preço de ${x.p.name} de ${fmt(x.p.price)} para ${fmt(x.sug)}? (margem ${Math.round(target*100)}%)`,{ok:"Mudar preço"})) return;
-      const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; pp[x.p.id]=x.sug;
-      try{ await api("/settings",{method:"PUT",body:{prices:JSON.stringify(pp)}}); S.settings.prices=JSON.stringify(pp); x.p.price=x.sug; toast("Preço atualizado"); draw(); }catch(err){toast(err.message);} });
+  const target=+(S.settings.target_margin||0.6), iva=+(S.settings.iva||0);
+  const P={}; d.parts.forEach(p=>{ P[p.sku]=p; p.c=partCost(p); p.uses=0; });
+  const R={}; d.recipes.forEach(r=>{ (R[r.product_id+"|"+r.cor]=R[r.product_id+"|"+r.cor]||[]).push(r); if(P[r.sku]) P[r.sku].uses++; });
+  const rows=[]; S.products.forEach(p=>corsOf(p).forEach(([cor,cl])=>{ const it=R[p.id+"|"+cor]||[]; const known=it.filter(i=>P[i.sku]);
+    const cost=known.reduce((a,i)=>a+i.qty*P[i.sku].c.real,0), rev=(p.price||0)/(1+iva), prof=rev-cost, mg=it.length&&rev?prof/rev:null;
+    rows.push({p,cor,cl,it,cost,rev,prof,mg,noW:known.some(i=>P[i.sku].c.noW),min:Math.ceil(cost/(1-target)*(1+iva)/50)*50}); }));
+  const draw=()=>{ const q=norm(S.pq).trim(); const withC=rows.filter(r=>r.it.length), low=withC.filter(r=>r.mg<target);
+    $$("[data-pv]").forEach(x=>x.classList.toggle("on",x.dataset.pv===S.pv)); $("#pfil").style.display=S.pv==="prod"?"":"none";
+    $("#pk").innerHTML=`<div class="kpi" style="border-color:var(--ink)"><small>Produtos com custo</small><b>${withC.length} de ${rows.length}</b><div class="small muted">${d.parts.length} peças de fornecedor</div></div>
+      <div class="kpi"><small>Margem média</small><b>${withC.length?pct(withC.reduce((a,r)=>a+r.mg,0)/withC.length):"—"}</b><div class="small muted">alvo ${Math.round(target*100)}% · IVA ${Math.round(iva*100)}%</div></div>
+      <div class="kpi"><small>Abaixo do alvo</small><b style="color:${low.length?"var(--red)":"inherit"}">${low.length}</b><div class="small muted">produtos com margem baixa</div></div>
+      <div class="kpi"><small>Frete porta-a-porta</small><b>${fmt(+(S.settings.freight_kg||1900))}/kg</b><div class="small muted">1 USD = ${PRATE("USD")} MT · 1 CNY = ${String(PRATE("CNY")).replace(".",",")} MT</div></div>`;
+    if(S.pv==="prod"){
+      const list=rows.filter(r=>(S.pf2==="todos"||(S.pf2==="sem"?!r.it.length:S.pf2==="baixa"?r.it.length&&r.mg<target:!!r.it.length))&&(!q||norm(r.p.name+" "+r.cl+" "+(r.p.cat||"")+" "+r.it.map(i=>i.sku).join(" ")).includes(q)));
+      $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Produto</th><th>Feito de</th><th>Preço</th><th>Custo real</th><th>Lucro</th><th>Margem</th><th>Preço mínimo</th><th></th></tr>
+        ${list.map(r=>`<tr data-rc="${esc(r.p.id)}|${r.cor}" style="cursor:pointer"><td><b>${esc(r.p.name)}</b>${r.cl?` <span class="small muted">${r.cl}</span>`:""}<div class="small muted">${esc(r.p.cat||"")}</div></td>
+          <td class="small">${r.it.length?r.it.map(i=>`${i.qty!==1?i.qty+"× ":""}${esc(i.sku)}${P[i.sku]?"":" (?)"}`).join(" + "):`<span class="muted">toca para escolher as peças</span>`}</td>
+          <td class="fmt">${fmt(r.p.price)}<div class="small muted">${inUSD(r.p.price)}</div></td>
+          ${r.it.length?`<td class="fmt"><b>${mt2(r.cost)}</b><div class="small muted">${inUSD(r.cost)}${r.noW?" · sem peso":""}</div></td><td class="fmt">${fmt(Math.round(r.prof))}<div class="small muted">${inUSD(r.prof)}</div></td>
+          <td class="fmt"><b style="color:${r.mg<target?"var(--red)":"var(--grn)"}">${pct(r.mg)}</b></td><td class="fmt">${fmt(r.min)}<div class="small muted">p/ ${Math.round(target*100)}%</div></td>
+          <td>${admin&&r.min>r.p.price?`<button class="btn sec" data-acc="${esc(r.p.id)}|${r.cor}" style="min-height:36px;padding:6px 12px">Aceitar</button>`:""}</td>`:`<td colspan="5"></td>`}</tr>`).join("")}</table></div>`:`<p class="empty">Nada para mostrar.</p>`;
+    } else {
+      const list=d.parts.filter(p=>!q||norm(p.sku+" "+p.name+" "+(p.cat||"")+" "+(p.supplier||"")).includes(q));
+      $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Fornecedor</th><th>Custo</th><th>Peso</th><th>Frete</th><th>Emb. + outros</th><th>Custo real</th><th>Usada em</th></tr>
+        ${list.map(p=>`<tr data-pt="${esc(p.sku)}" style="cursor:pointer"><td><b>${esc(p.sku)}</b><div class="small muted">${esc(p.name)}</div></td><td class="small">${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:inherit">${esc(p.supplier||"Link")} ↗</a>`:esc(p.supplier||"—")}</td>
+          <td class="fmt">${p.unit!=null?`${String(p.unit).replace(".",",")} ${p.cur}`:"—"}<div class="small muted">${mt2(p.c.base)}</div></td><td class="fmt">${p.weight!=null?String(p.weight).replace(".",",")+" g"+(p.weight_est?" <span class='small muted'>(est.)</span>":""):`<span class="small" style="color:var(--red)">em falta</span>`}</td>
+          <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b><div class="small muted">${inUSD(p.c.real)}</div></td><td class="small">${p.uses||"—"}</td></tr>`).join("")}</table></div>`:`<p class="empty">Sem peças.</p>`;
+    }
+    $$("[data-rc]").forEach(t=>t.onclick=e=>{ if(e.target.closest("[data-acc]")) return; const [pid,cor]=t.dataset.rc.split("|"); const r=rows.find(x=>x.p.id===pid&&x.cor===cor); recipeModal(r,d.parts,()=>vPrecos(v)); });
+    $$("[data-pt]").forEach(t=>t.onclick=()=>partModal(P[t.dataset.pt],()=>vPrecos(v)));
+    $$("[data-acc]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const [pid,cor]=b.dataset.acc.split("|"); const r=rows.find(x=>x.p.id===pid&&x.cor===cor);
+      if(!await confirmBox(`Subir o preço de ${r.p.name} de ${fmt(r.p.price)} para ${fmt(r.min)}? (margem ${Math.round(target*100)}%)`,{ok:"Subir preço"})) return;
+      const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; pp[r.p.id]=r.min;
+      try{ await api("/settings",{method:"PUT",body:{prices:JSON.stringify(pp)}}); S.settings.prices=JSON.stringify(pp); r.p.price=r.min; toast("Preço atualizado"); vPrecos(v); }catch(err){toast(err.message);} });
   };
   $("#pb").innerHTML=`<div class="kpis" id="pk" style="margin-top:12px"></div>
-    <div class="srch"><input id="pq" placeholder="Pesquisar peça…" value="${esc(S.pq)}"><div class="cats">${[["todos","Todas"],["com","Com custo"],["sem","Sem custo"],["baixa","Margem baixa"]].map(([k,l])=>`<button class="chip ${S.pf2===k?"on":""}" data-pf="${k}">${l}</button>`).join("")}</div></div><div id="pl"></div>`;
+    <div class="srch"><input id="pq" placeholder="Pesquisar produto, peça, código…" value="${esc(S.pq)}"><div class="cats">${[["prod","Produtos do POS"],["pecas","Peças do fornecedor"]].map(([k,l])=>`<button class="chip" data-pv="${k}">${l}</button>`).join("")}<span style="width:10px"></span><span id="pfil">${[["com","Com custo"],["sem","Sem custo"],["baixa","Margem baixa"],["todos","Todos"]].map(([k,l])=>`<button class="chip ${S.pf2===k?"on":""}" data-pf="${k}">${l}</button>`).join("")}</span></div></div><div id="pl"></div>`;
   $("#pq").oninput=e=>{S.pq=e.target.value;draw();};
+  $$("[data-pv]").forEach(b=>b.onclick=()=>{S.pv=b.dataset.pv;draw();});
   $$("[data-pf]").forEach(b=>b.onclick=()=>{S.pf2=b.dataset.pf;$$("[data-pf]").forEach(x=>x.classList.toggle("on",x===b));draw();});
-  const tg=$("#ptg"); if(tg) tg.onclick=async()=>{ const r=await askBox("Margem alvo (% do preço de venda que fica como lucro bruto):",Math.round(target*100),{ok:"Guardar",num:true}); if(r==null) return;
-    const t=Math.min(95,Math.max(5,+String(r).replace(",",".")||60))/100; try{ await api("/settings",{method:"PUT",body:{target_margin:t}}); S.settings.target_margin=t; vPrecos(v);}catch(e){toast(e.message);} };
-  $("#pimp").onclick=async()=>{ const t=await askBox("Cola as linhas: id_da_peça; preço unitário; moeda (USD/ZAR/MZN); nº da encomenda (opcional). Uma por linha.","",{ok:"Importar"}); if(!t) return;
-    const rows=t.split(/\n|\|/).map(l=>l.split(/[;\t]/).map(x=>x.trim())).filter(x=>x[0]&&x[1]).map(([product_id,unit,cur,log_id])=>({product_id,unit:unit.replace(",","."),cur:(cur||"USD").toUpperCase(),log_id:log_id||null}));
-    const bad=rows.filter(r=>!S.products.some(p=>p.id===r.product_id)); if(bad.length){ toast("Peças desconhecidas: "+bad.map(r=>r.product_id).join(", ")); return; }
-    try{ const r=await api("/costs/import",{method:"POST",body:{rows}}); toast(`${r.n} custos importados`); vPrecos(v);}catch(e){toast(e.message);} };
+  $("#pnew").onclick=()=>partModal(null,()=>vPrecos(v));
+  const cf=$("#pcfg"); if(cf) cf.onclick=()=>costCfgModal(()=>vPrecos(v));
   draw();
 }
-function costModal(p,c,ords,after){
-  c=c||{unit:"",cur:"USD",log_id:null,notes:""}; let cur=c.cur||"USD";
+function costCfgModal(after){
+  const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["target_margin","Margem alvo (%)",60]];
+  const pctK=k=>k==="iva"||k==="target_margin";
   const m=document.createElement("div"); m.className="mod";
-  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>${esc(p.name)}</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
-    <div class="small muted">Preço atual ${fmt(p.price)}</div>
-    <label class="l">Preço unitário na fatura</label><input class="f" id="c_unit" inputmode="decimal" value="${c.unit===""?"":String(c.unit).replace(".",",")}" placeholder="ex: 2,10">
-    <label class="l">Moeda</label><div class="opts">${["USD","ZAR","MZN"].map(x=>`<button class="opt ${cur===x?"on":""}" data-cur="${x}">${x}</button>`).join("")}</div>
-    <label class="l">Encomenda (para o levantamento e a fatura)</label><select class="f" id="c_log"><option value="">— usar levantamento médio —</option>${ords.map(o=>`<option value="${o.id}" ${+c.log_id===o.id?"selected":""}>${esc(o.name)} · ${o.order_day?dmy(o.order_day):""}${o.has_invoice?" · fatura":""}</option>`).join("")}</select>
-    <div class="row" style="margin-top:8px"><button class="btn sec" id="c_inv">Ver fatura</button></div>
-    <label class="l">Notas</label><input class="f" id="c_notes" value="${esc(c.notes||"")}">
-    <button class="btn" id="c_sv" style="width:100%;margin-top:14px">Guardar</button>${c.product_id?`<button class="btn sec" id="c_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar custo</button>`:""}</div>`;
-  $$("[data-cur]",m).forEach(b=>b.onclick=()=>{cur=b.dataset.cur;$$("[data-cur]",m).forEach(x=>x.classList.toggle("on",x===b));});
-  const sync=()=>{ const o=ords.find(x=>x.id===+$("#c_log",m).value); $("#c_inv",m).style.display=o&&o.has_invoice?"":"none"; }; $("#c_log",m).onchange=sync; sync();
-  $("#c_inv",m).onclick=async()=>{ try{ const x=await api(`/logistics/${$("#c_log",m).value}/invoice`); const b=await (await fetch(x.data)).blob(); window.open(URL.createObjectURL(b),"_blank"); }catch(e){toast(e.message);} };
-  const put=async unit=>{ try{ await api("/costs/"+encodeURIComponent(p.id),{method:"PUT",body:{unit,cur,log_id:$("#c_log",m).value||null,notes:$("#c_notes",m).value.trim()}}); m.remove(); toast(unit===""?"Custo apagado":"Custo guardado"); after(); }catch(e){toast(e.message);} };
-  $("#c_sv",m).onclick=()=>{ const u=$("#c_unit",m).value.trim().replace(",","."); if(!(+u>0)){ toast("Escreve o preço unitário"); return; } put(u); };
-  const dl=$("#c_del",m); if(dl) dl.onclick=async()=>{ if(await confirmBox("Apagar o custo desta peça?",{ok:"Apagar",danger:true})) put(""); };
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Câmbio, frete e IVA</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    ${F.map(([k,l,def])=>{ const v=S.settings[k]!=null&&S.settings[k]!==""?+S.settings[k]:def; return `<label class="l">${l}</label><input class="f" data-k="${k}" inputmode="decimal" value="${String(pctK(k)&&S.settings[k]!=null?Math.round(v*1000)/10:v).replace(".",",")}">`; }).join("")}
+    <div class="small muted" style="margin-top:6px">Frete por peça = peso (g) × ${String(+(S.settings.freight_kg||1900)/1000).replace(".",",")} MT. Lucro calculado sobre a receita sem IVA.</div>
+    <button class="btn" id="cfgsv" style="width:100%;margin-top:14px">Guardar</button></div>`;
+  $("#cfgsv",m).onclick=async()=>{ const b={}; for(const i of $$("[data-k]",m)){ const n=+i.value.replace(",","."); if(!isFinite(n)||n<0){ toast("Valor inválido: "+i.previousElementSibling.textContent); return; } b[i.dataset.k]=pctK(i.dataset.k)?n/100:n; }
+    try{ await api("/settings",{method:"PUT",body:b}); Object.assign(S.settings,b); m.remove(); toast("Guardado"); after(); }catch(e){toast(e.message);} };
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m);
 }
+function partModal(p,after){
+  const isNew=!p; p=p||{sku:"",name:"",cat:"",supplier:"",link:"",unit:"",cur:"CNY",weight:"",weight_est:0,pack:"",other:"",notes:""}; let cur=p.cur||"CNY";
+  const nv=x=>x==null?"":String(x).replace(".",",");
+  const m=document.createElement("div"); m.className="mod";
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>${isNew?"Nova peça":esc(p.sku)}</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    ${isNew?`<label class="l">Código (SKU)</label><input class="f" id="p_sku" placeholder="ex: CRUZ-DOU" style="text-transform:uppercase">`:""}
+    <label class="l">Nome da peça</label><input class="f" id="p_name" value="${esc(p.name)}" placeholder="ex: Pingente crucifixo dourado">
+    <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Categoria</label><input class="f" id="p_cat" value="${esc(p.cat||"")}"></div><div style="flex:1"><label class="l">Fornecedor</label><input class="f" id="p_sup" value="${esc(p.supplier||"")}"></div></div>
+    <label class="l">Link do produto</label><input class="f" id="p_link" inputmode="url" value="${esc(p.link||"")}" placeholder="https://…">
+    <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Custo unitário (moeda do fornecedor)</label><input class="f" id="p_unit" inputmode="decimal" value="${nv(p.unit)}"></div><div style="flex:1"><label class="l">Moeda</label><div class="opts">${PCURS.map(x=>`<button class="opt ${cur===x?"on":""}" data-cu="${x}">${x}</button>`).join("")}</div></div></div>
+    <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Peso / un. (g, com saquinho ≈0,5 g)</label><input class="f" id="p_w" inputmode="decimal" value="${nv(p.weight)}"></div><div style="flex:1"><label class="l">&nbsp;</label><label class="row small" style="gap:8px;min-height:44px"><input type="checkbox" id="p_west" ${p.weight_est?"checked":""}> Peso estimado</label></div></div>
+    <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Embalagem / un. (MT)</label><input class="f" id="p_pack" inputmode="decimal" value="${nv(p.pack)}"></div><div style="flex:1"><label class="l">Outros / un. (MT)</label><input class="f" id="p_oth" inputmode="decimal" value="${nv(p.other)}"></div></div>
+    <label class="l">Notas</label><input class="f" id="p_notes" value="${esc(p.notes||"")}">
+    <div class="small muted" id="p_calc" style="margin-top:8px"></div>
+    <button class="btn" id="p_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<button class="btn sec" id="p_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar peça</button>`}</div>`;
+  const val=()=>({name:$("#p_name",m).value.trim(),cat:$("#p_cat",m).value.trim(),supplier:$("#p_sup",m).value.trim(),link:$("#p_link",m).value.trim(),unit:$("#p_unit",m).value.trim().replace(",","."),cur,weight:$("#p_w",m).value.trim().replace(",","."),weight_est:$("#p_west",m).checked,pack:$("#p_pack",m).value.trim().replace(",","."),other:$("#p_oth",m).value.trim().replace(",","."),notes:$("#p_notes",m).value.trim()});
+  const calc=()=>{ const b=val(); const c=partCost({unit:+b.unit||0,cur:b.cur,weight:b.weight===""?null:+b.weight,pack:+b.pack||0,other:+b.other||0}); $("#p_calc",m).textContent=`Custo real: ${mt2(c.real)} (${inUSD(c.real)}) = ${mt2(c.base)} + frete ${mt2(c.fr)}${c.extra?" + "+mt2(c.extra):""}${c.noW?" · sem peso, frete não contado":""}`; };
+  $$("input",m).forEach(i=>i.addEventListener("input",calc)); $$("[data-cu]",m).forEach(b=>b.onclick=()=>{cur=b.dataset.cu;$$("[data-cu]",m).forEach(x=>x.classList.toggle("on",x===b));calc();}); calc();
+  $("#p_sv",m).onclick=async()=>{ const b=val(); const sku=isNew?$("#p_sku",m).value.trim().toUpperCase().replace(/[^\w.-]/g,"-"):p.sku; if(!sku){toast("Escreve o código");return;}
+    try{ await api("/costs/parts/"+encodeURIComponent(sku),{method:"PUT",body:b}); m.remove(); toast("Peça guardada"); after(); }catch(e){toast(e.message);} };
+  const dl=$("#p_del",m); if(dl) dl.onclick=async()=>{ if(!await confirmBox(`Apagar a peça ${p.sku}?${p.uses?` É usada em ${p.uses} produto(s), que ficam sem ela.`:""}`,{ok:"Apagar",danger:true})) return; try{ await api("/costs/parts/"+encodeURIComponent(p.sku),{method:"DELETE"}); m.remove(); toast("Peça apagada"); after(); }catch(e){toast(e.message);} };
+  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  document.body.appendChild(m);
+}
+function recipeModal(r,parts,after){
+  let items=r.it.map(i=>({sku:i.sku,qty:i.qty}));
+  const m=document.createElement("div"); m.className="mod";
+  const PM={}; parts.forEach(p=>PM[p.sku]=p);
+  const drawM=()=>{ const cost=items.reduce((a,i)=>a+(PM[i.sku]?i.qty*partCost(PM[i.sku]).real:0),0);
+    $("#rc_l",m).innerHTML=items.length?items.map((i,k)=>`<div class="row" style="gap:8px;margin-top:8px"><div style="flex:1"><b>${esc(i.sku)}</b><div class="small muted">${esc(PM[i.sku]?PM[i.sku].name:"peça apagada")}</div></div><input class="f" data-q="${k}" inputmode="decimal" value="${String(i.qty).replace(".",",")}" style="width:70px"><button class="qbtn" data-rm="${k}" aria-label="Tirar">${ic("x")}</button></div>`).join(""):`<p class="small muted">Ainda sem peças.</p>`;
+    $("#rc_c",m).textContent=items.length?`Custo real: ${mt2(cost)} (${inUSD(cost)}) · preço ${fmt(r.p.price)}`:"";
+    $$("[data-q]",m).forEach(x=>x.oninput=()=>{ items[+x.dataset.q].qty=+x.value.replace(",",".")||1; $("#rc_c",m).textContent=""; });
+    $$("[data-rm]",m).forEach(x=>x.onclick=()=>{ items.splice(+x.dataset.rm,1); drawM(); }); };
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>${esc(r.p.name)}${r.cl?" · "+r.cl:""}</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    <div class="small muted">De que peças do fornecedor é feito este produto? (ex.: pingente + corrente)</div><div id="rc_l"></div>
+    <label class="l">Juntar peça</label><select class="f" id="rc_add"><option value="">— escolher —</option>${parts.map(p=>`<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}</select>
+    <div class="small" id="rc_c" style="margin-top:10px"></div>
+    <button class="btn" id="rc_sv" style="width:100%;margin-top:14px">Guardar</button></div>`;
+  $("#rc_add",m).onchange=e=>{ const k=e.target.value; if(k&&!items.some(i=>i.sku===k)) items.push({sku:k,qty:1}); e.target.value=""; drawM(); };
+  $("#rc_sv",m).onclick=async()=>{ try{ await api(`/costs/recipe/${encodeURIComponent(r.p.id)}/${encodeURIComponent(r.cor)}`,{method:"PUT",body:{items}}); m.remove(); toast("Guardado"); after(); }catch(e){toast(e.message);} };
+  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  document.body.appendChild(m); drawM();
+}
+
+/* ----- cópia de segurança mensal (admin): um ficheiro Excel com uma folha por tabela ----- */
+async function exportAll(btn){
+  if(btn){ btn.disabled=true; btn.textContent="A preparar…"; }
+  try{ const d=await api("/export");
+    const xe=v=>String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"");
+    const cell=v=>v==null||v===""?"<Cell/>":typeof v==="number"?`<Cell><Data ss:Type="Number">${v}</Data></Cell>`:`<Cell><Data ss:Type="String">${xe(v)}</Data></Cell>`;
+    const ws=Object.entries(d.tables).map(([n,rows])=>{ const cols=rows.length?Object.keys(rows[0]):["(vazio)"];
+      return `<Worksheet ss:Name="${xe(n.slice(0,31))}"><Table><Row ss:StyleID="h">${cols.map(c=>cell(c)).join("")}</Row>${rows.map(r=>`<Row>${cols.map(c=>cell(r[c])).join("")}</Row>`).join("")}</Table></Worksheet>`; }).join("");
+    const xml=`<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${ws}</Workbook>`;
+    const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([xml],{type:"application/vnd.ms-excel"})); a.download=`MTA-POS-copia-${S.today}.xls`; document.body.appendChild(a); a.click(); a.remove();
+    await api("/settings",{method:"PUT",body:{last_export:S.today}}); S.settings.last_export=S.today; toast("Cópia descarregada");
+  }catch(e){ toast(e.message); }
+  if(btn){ btn.disabled=false; btn.textContent="Exportar cópia (Excel)"; }
+}
+const exportDue=()=>S.user&&S.user.role==="admin"&&(!S.settings.last_export||(Date.parse(S.today)-Date.parse(S.settings.last_export))/864e5>=28);
 
 /* ----- entregas (motoboy) ----- */
 const DKIND=["Entrega","Levantamento","Outro"];
@@ -1606,6 +1668,7 @@ async function vRel(v){
   if(S.rsub==="graf"){ v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><div class="cats"><button class="chip" data-rsub="resumo">Resumo</button><button class="chip on" data-rsub="graf">Gráficos</button></div></div><div id="gch"></div></div>`;
     $$("[data-rsub]",v).forEach(b=>b.onclick=()=>{S.rsub=b.dataset.rsub;vRel(v);}); vCharts($("#gch",v)); return; }
   v.innerHTML=`<div class="wrap"><div class="row" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px;flex:1">Relatório</h2><div class="cats"><button class="chip on" data-rsub="resumo">Resumo</button><button class="chip" data-rsub="graf">Gráficos</button></div><input type="date" class="f" id="rf" value="${S.rf||d}" style="width:auto"><span>até</span><input type="date" class="f" id="rt" value="${S.rt||to}" style="width:auto"></div>
+    ${S.user.role==="admin"?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap${exportDue()?";border-color:var(--ink)":""}"><div><b>Cópia de segurança mensal</b><div class="small muted">${S.settings.last_export?`Última cópia: ${dmy(S.settings.last_export)}.`:"Ainda sem cópias."} Um ficheiro Excel com vendas, despesas, stock, logística, peças e custos, clientes e mais.${exportDue()?" <b style='color:var(--ink)'>Está na altura de fazer a deste mês.</b>":""}</div></div><button class="btn${exportDue()?"":" sec"}" id="rexp">Exportar cópia (Excel)</button></div>`:""}
     ${S.user.role==="admin"&&!(S.settings||{}).hist_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas Jan–Nov 2026</b><div class="small muted">780 vendas da Google Sheet. Entram no relatório e nas comissões; não mexem no stock, na caixa nem nos nº de recibo.</div></div><button class="btn" id="himp">Importar histórico</button></div>`:""}
     ${S.user.role==="admin"&&(S.settings||{}).hist_done&&!(S.settings||{}).hist25_done?`<div class="card" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Histórico de vendas 2025</b><div class="small muted">1.118 vendas de 2025 (Notion) + 1 troca de 19/11/2026 e a correção do transporte de 23/11/2026. Não mexem no stock, na caixa nem nos recibos.</div></div><button class="btn" id="himp25">Importar 2025</button></div>`:""}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[["hoje","Hoje"],["d7","7 dias"],["d30","1 mês"],["d90","3 meses"],["d180","6 meses"],["d365","1 ano"],["tot","Total"]].map(([k,l])=>`<button class="chip ${S.rp===k?"on":""}" data-rp="${k}">${l}</button>`).join("")}<span style="width:1px;background:var(--line);margin:0 4px"></span>${[["sem","Esta semana"],["mes","Este mês"],["mesp","Mês passado"]].map(([k,l])=>`<button class="chip ${S.rp===k?"on":""}" data-rp="${k}">${l}</button>`).join("")}</div><div id="rb"><p class="empty">A carregar…</p></div></div>`;
@@ -1626,6 +1689,7 @@ async function vRel(v){
   }catch(e){ $("#rb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; } };
   $("#rf").onchange=()=>{S.rp=null;$$("[data-rp]",v).forEach(x=>x.classList.remove("on"));load();}; $("#rt").onchange=$("#rf").onchange;
   $$("[data-rsub]",v).forEach(b=>b.onclick=()=>{S.rsub=b.dataset.rsub;vRel(v);});
+  const rx=$("#rexp",v); if(rx) rx.onclick=()=>exportAll(rx);
   v.addEventListener("click",e=>{ const b=e.target.closest("[data-gofe]"); if(!b) return; S.day=b.dataset.gofe; S.tab="fecho"; render(); });
   const hi25=$("#himp25"); if(hi25) hi25.onclick=async()=>{ if(!await confirmBox("Importar as vendas de 2025? Só se faz uma vez.")) return;
     hi25.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{set:"2025"}}); hi25.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);

@@ -26,6 +26,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS logistics(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, order_day TEXT, arrival_day TEXT, status TEXT, via TEXT, usd REAL, mzn INTEGER, pickup INTEGER, supplier TEXT, brand TEXT, tracking TEXT, notes TEXT, has_file INTEGER NOT NULL DEFAULT 0, user_id INTEGER, ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS logistics_files(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS product_costs(product_id TEXT PRIMARY KEY, unit REAL NOT NULL, cur TEXT NOT NULL DEFAULT 'USD', log_id INTEGER, notes TEXT, ts INTEGER, user_id INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS cost_parts(sku TEXT PRIMARY KEY, name TEXT NOT NULL, cat TEXT, supplier TEXT, link TEXT, unit REAL, cur TEXT NOT NULL DEFAULT 'CNY', weight REAL, weight_est INTEGER NOT NULL DEFAULT 0, pack REAL, other REAL, notes TEXT, ts INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS product_recipe(product_id TEXT NOT NULL, cor TEXT NOT NULL, sku TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1, PRIMARY KEY(product_id,cor,sku))`,
   `CREATE TABLE IF NOT EXISTS logistics_invoices(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL, name TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, created INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS schedules(user_id INTEGER NOT NULL, dow INTEGER NOT NULL, start TEXT, end TEXT, PRIMARY KEY(user_id,dow))`,
@@ -95,6 +97,23 @@ async function saveReviewPhoto(db, id, data) {
   await db.batch([db.prepare(`INSERT INTO review_photos(review_id,data) VALUES(?,?) ON CONFLICT(review_id) DO UPDATE SET data=excluded.data`).bind(id, data), db.prepare(`UPDATE reviews SET has_photo=1 WHERE id=?`).bind(id)]);
 }
 const COR_LABEL = { ouro: "Dourado", prata: "Prateado", "-": "—" };
+
+// Folha "Tabela de Preços e Margens" (Google Sheets, Dez 2026): peças, custos e conjuntos. Carregada uma vez; depois vive só no POS.
+const PART_SEED = [
+  ["CRUZ-DOU","Pingente crucifixo dourado","Pingentes","Guangzhou Olivia Jewelry Co., Ltd.",7,3],["CRUZ-PRA","Pingente crucifixo prateado","Pingentes","",6,3],
+  ["ROSA-DOU","Pingente rosa dourado","Pingentes","",7,3],["ROSA-PRA","Pingente rosa prateado","Pingentes","",6,3],
+  ["CURB2-DOU","Colar curb chain 2 mm 55 cm dourado","Chains 2mm","",4,5],["CURB2-PRA","Colar curb chain 2 mm 55 cm prateado","Chains 2mm","",2,5],
+  ["ROPE3-DOU","Colar rope chain 3 mm 50 cm dourado","Chains 3mm","",8,10],["ROPE3-PRA","Colar rope chain 3 mm 50 cm prateado","Chains 3mm","",4,10],
+  ["BUSS-DOU","Pingente bússola com zircónias dourado","Pingentes","",7,null],["BUSS-PRA","Pingente bússola com zircónias prateado","Pingentes","",6,null],
+  ["VERDE-DOU","Pingente pedra verde rectangular dourado","Pingentes","",6,null],["VERDE-PRA","Pingente pedra verde rectangular prateado","Pingentes","",5,null],
+  ["PRETA-DOU","Pingente pedra preta rectangular dourado","Pingentes","",6,null],["PRETA-PRA","Pingente pedra preta rectangular prateado","Pingentes","",5,null],
+  ["CRUZP-DOU","Pingente cruz pequena 15,3 mm dourado","Pingentes","",5,null],["CRUZP-PRA","Pingente cruz pequena 15,3 mm prateado","Pingentes","",4,null],
+  ["OVAL-DOU","Pingente oval com cruz e zircónias dourado","Pingentes","",5,null],["OVAL-PRA","Pingente oval com cruz e zircónias prateado","Pingentes","",4,null],
+  ["MEDAL-DOU","Pingente medalha bússola dourado","Pingentes","",7,3],["MEDAL-PRA","Pingente medalha bússola prateado","Pingentes","",6,3]];
+// só ligações certas (mesmo nome e preço na folha e no POS); as outras ficam para o Renato ligar no separador Preços
+const RECIPE_SEED = [["crucifixo","ouro","CRUZ-DOU"],["crucifixo","ouro","CURB2-DOU"],["crucifixo","prata","CRUZ-PRA"],["crucifixo","prata","CURB2-PRA"],
+  ["rosa","ouro","ROSA-DOU"],["rosa","ouro","CURB2-DOU"],["rosa","prata","ROSA-PRA"],["rosa","prata","CURB2-PRA"],
+  ["fio-curb-2mm","ouro","CURB2-DOU"],["fio-curb-2mm","prata","CURB2-PRA"],["fio-rope-3mm","ouro","ROPE3-DOU"],["fio-rope-3mm","prata","ROPE3-PRA"]];
 
 async function auth(req, db) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -991,29 +1010,53 @@ export async function onRequest(ctx) {
     return json({ data: r.data, name: r.name });
   }
 
-  // Preços: custo de cada peça (preço unitário da fatura do fornecedor) — só gerência, nunca vendedores
+  // Preços: peças do fornecedor (custo, peso, frete) e de que peças é feito cada produto do POS — só gerência, nunca vendedores
   if (path.startsWith("/costs") && !mgr) return err("Só a gerência", 403);
-  const COST_CUR = ["USD", "ZAR", "MZN"];
-  const costStmt = (pid, b) => db.prepare(`INSERT INTO product_costs(product_id,unit,cur,log_id,notes,ts,user_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET unit=excluded.unit,cur=excluded.cur,log_id=excluded.log_id,notes=excluded.notes,ts=excluded.ts,user_id=excluded.user_id`)
-    .bind(String(pid).slice(0, 80), +String(b.unit).replace(",", "."), COST_CUR.includes(b.cur) ? b.cur : "USD", b.log_id ? +b.log_id : null, String(b.notes || "").slice(0, 300), Date.now(), user.id);
-  const unitOk = v => v !== "" && v != null && isFinite(+String(v).replace(",", ".")) && +String(v).replace(",", ".") > 0;
+  const numN = v => v === "" || v == null || !isFinite(+String(v).replace(",", ".")) ? null : +String(v).replace(",", ".");
+  const PCUR = ["CNY", "USD", "ZAR", "EUR", "MZN"];
   if (path === "/costs" && m === "GET") {
-    const [cR, lR] = await db.batch([
-      db.prepare(`SELECT c.*, u.name AS by_name FROM product_costs c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.product_id`),
-      db.prepare(`SELECT id,name,order_day,status,usd,zar,mzn,pickup,has_invoice,parent_id FROM logistics ORDER BY order_day DESC, id DESC`)]);
-    return json({ rows: cR.results, orders: lR.results });
+    if (!(await db.prepare(`SELECT v FROM settings WHERE k='parts_seeded'`).first())) {
+      const st = PART_SEED.map(([sku, name, cat, sup, unit, w]) => db.prepare(`INSERT INTO cost_parts(sku,name,cat,supplier,unit,cur,weight,ts) VALUES(?,?,?,?,?,'CNY',?,?) ON CONFLICT(sku) DO NOTHING`).bind(sku, name, cat, sup, unit, w, Date.now()))
+        .concat(RECIPE_SEED.map(([p, c, k]) => db.prepare(`INSERT INTO product_recipe(product_id,cor,sku,qty) VALUES(?,?,?,1) ON CONFLICT DO NOTHING`).bind(p, c, k)))
+        .concat([["cny_rate", "9.57"], ["freight_kg", "1900"], ["iva", "0"]].map(([k, v]) => db.prepare(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING`).bind(k, v)),
+          [db.prepare(`INSERT INTO settings(k,v) VALUES('parts_seeded','1') ON CONFLICT(k) DO NOTHING`)]);
+      await db.batch(st);
+    }
+    const [pR, rR, oR] = await db.batch([db.prepare(`SELECT * FROM cost_parts ORDER BY cat, sku`), db.prepare(`SELECT * FROM product_recipe ORDER BY product_id, cor, sku`), db.prepare(`SELECT * FROM product_costs`)]);
+    return json({ parts: pR.results, recipes: rR.results, old: oR.results });
   }
-  const costM = path.match(/^\/costs\/([\w-]+)$/);
-  if (costM && m === "PUT") {
-    if (!unitOk(body.unit)) { await db.prepare(`DELETE FROM product_costs WHERE product_id=?`).bind(costM[1]).run(); return json({ ok: true, removed: true }); }
-    await costStmt(costM[1], body).run();
+  const cpM = path.match(/^\/costs\/parts\/([\w.-]+)$/);
+  if (cpM && m === "PUT") {
+    const sku = cpM[1].toUpperCase().slice(0, 40), b = body || {};
+    if (!String(b.name || "").trim()) return err("Escreve o nome da peça");
+    await db.prepare(`INSERT INTO cost_parts(sku,name,cat,supplier,link,unit,cur,weight,weight_est,pack,other,notes,ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sku) DO UPDATE SET name=excluded.name,cat=excluded.cat,supplier=excluded.supplier,link=excluded.link,unit=excluded.unit,cur=excluded.cur,weight=excluded.weight,weight_est=excluded.weight_est,pack=excluded.pack,other=excluded.other,notes=excluded.notes,ts=excluded.ts`)
+      .bind(sku, String(b.name).trim().slice(0, 120), String(b.cat || "").slice(0, 60), String(b.supplier || "").slice(0, 120), String(b.link || "").slice(0, 300), numN(b.unit), PCUR.includes(b.cur) ? b.cur : "CNY", numN(b.weight), b.weight_est ? 1 : 0, numN(b.pack), numN(b.other), String(b.notes || "").slice(0, 300), Date.now()).run();
+    return json({ ok: true, sku });
+  }
+  if (cpM && m === "DELETE") {
+    await db.batch([db.prepare(`DELETE FROM product_recipe WHERE sku=?`).bind(cpM[1]), db.prepare(`DELETE FROM cost_parts WHERE sku=?`).bind(cpM[1])]);
     return json({ ok: true });
   }
-  if (path === "/costs/import" && m === "POST") {
-    const rows = (Array.isArray(body.rows) ? body.rows : []).filter(r => r && r.product_id && unitOk(r.unit)).slice(0, 500);
-    if (!rows.length) return err("Nada para importar");
-    await db.batch(rows.map(r => costStmt(r.product_id, r)));
-    return json({ ok: true, n: rows.length });
+  const crM = path.match(/^\/costs\/recipe\/([\w-]+)\/([\w-]+)$/);
+  if (crM && m === "PUT") {
+    const items = (Array.isArray(body.items) ? body.items : []).filter(i => i && i.sku && numN(i.qty) > 0).slice(0, 10);
+    await db.batch([db.prepare(`DELETE FROM product_recipe WHERE product_id=? AND cor=?`).bind(crM[1], crM[2])]
+      .concat(items.map(i => db.prepare(`INSERT INTO product_recipe(product_id,cor,sku,qty) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).bind(crM[1], crM[2], String(i.sku).slice(0, 40), numN(i.qty)))));
+    return json({ ok: true });
+  }
+
+  // Cópia de segurança: todas as tabelas (sem PINs, sessões nem ficheiros pesados) — só o admin
+  if (path === "/export" && m === "GET") {
+    if (!admin) return err("Só o admin", 403);
+    const T = { "Vendas": "SELECT s.*, u.name AS vendedor FROM sales s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.id", "Artigos vendidos": "SELECT * FROM sale_items ORDER BY id",
+      "Despesas": "SELECT * FROM expenses ORDER BY id", "Givings": "SELECT * FROM giving ORDER BY id", "Caixa": "SELECT * FROM cash_moves ORDER BY id", "Fechos": "SELECT * FROM day_close ORDER BY day",
+      "Stock": "SELECT * FROM stock ORDER BY product_id,cor,size", "Movimentos stock": "SELECT * FROM stock_log ORDER BY id", "Logística": "SELECT * FROM logistics ORDER BY id",
+      "Peças (custos)": "SELECT * FROM cost_parts ORDER BY sku", "Produtos = peças": "SELECT * FROM product_recipe ORDER BY product_id,cor,sku", "Clientes": "SELECT * FROM customers ORDER BY id",
+      "Reservas": "SELECT * FROM reservations ORDER BY id", "Entregas": "SELECT * FROM deliveries ORDER BY id", "Avaliações": "SELECT * FROM reviews ORDER BY id", "Campanhas": "SELECT * FROM campaigns ORDER BY id",
+      "Ponto": "SELECT * FROM shifts ORDER BY id", "Equipa": "SELECT id,name,role,commission,active,created FROM users ORDER BY id", "Configurações": "SELECT * FROM settings WHERE k NOT LIKE '%token%' AND k NOT LIKE '%secret%' AND k NOT LIKE '%key%' ORDER BY k" };
+    const names = Object.keys(T), res = await db.batch(names.map(n => db.prepare(T[n])));
+    const out = {}; names.forEach((n, i) => out[n] = res[i].results);
+    return json({ exported: new Date().toISOString(), tables: out });
   }
 
   // Dispositivo da loja

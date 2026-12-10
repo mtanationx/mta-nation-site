@@ -877,7 +877,7 @@ async function vPrecos(v){
       <td class="fmt"><span class="small">${open?"Fechar":"Ver"}</span></td></tr>${open?`<tr class="detr"><td colspan="8">${det(r)}</td></tr>`:""}`; }).join("")}</table></div>`:`<p class="empty">Nada para mostrar.</p>`;
   const draw=()=>{ const q=norm(S.pq).trim();
     const comp=rows.filter(r=>r.c.ok), low=rows.filter(r=>r.c.has&&r.c.mg!=null&&r.c.mg<tgt), withM=rows.filter(r=>r.c.has&&r.c.mg!=null), pm=rows.reduce((a,r)=>a+(r.pm||0),0);
-    $$("[data-pv]").forEach(x=>x.classList.toggle("on",x.dataset.pv===S.pv)); $("#pfil").style.display=S.pv==="pecas"?"none":""; $("#psort").style.display=S.pv==="pecas"?"none":"";
+    $$("[data-pv]").forEach(x=>x.classList.toggle("on",x.dataset.pv===S.pv)); const noF=S.pv==="pecas"||S.pv==="rank"; $("#pfil").style.display=noF?"none":""; $("#psort").style.display=noF?"none":"";
     $("#pk").innerHTML=`<div class="kpi" style="border-color:var(--ink)"><small>Produtos completos</small><b>${comp.length} de ${rows.length}</b><div class="small muted">${rows.length-comp.length} com dados em falta</div></div>
       <div class="kpi"><small>Margem média</small><b>${withM.length?pct(withM.reduce((a,r)=>a+r.c.mg,0)/withM.length):"—"}</b><div class="small muted">já com ${pct(SALEP())} de comissão e a embalagem</div></div>
       <div class="kpi"><small>Abaixo do alvo</small><b style="color:${low.length?"var(--red)":"inherit"}">${low.length}</b><div class="small muted">margem abaixo de ${Math.round(tgt*100)}%</div></div>
@@ -888,6 +888,21 @@ async function vPrecos(v){
     const srt=l=>{ if(!S.psort) return l; const [k,dir]=S.psort.split(":"), f=SK[k]; return l.slice().sort((a,b)=>{ const x=f(a),y=f(b); if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return dir==="asc"?x-y:y-x; }); };
     if(S.pv==="prod") $("#pl").innerHTML=table(srt(rows.filter(fil)),false);
     else if(S.pv==="conj") $("#pl").innerHTML=table(srt(rows.filter(r=>r.it.length>=2).concat(sets).filter(fil)),true)+`<p class="small muted" style="margin-top:8px">Conjuntos = 2 ou mais peças. Os produtos do POS com 2+ peças aparecem aqui automaticamente; usa “+ Conjunto” para combinações que ainda não vendes como produto.</p>`;
+    else if(S.pv==="rank"){
+      // lucro real por mês = vendas por mês × lucro por peça (vendas registadas no POS)
+      const sold=rows.filter(r=>r.um>0&&(!q||norm(r.name+" "+r.cl+" "+r.cat).includes(q)));
+      const rk=sold.filter(r=>r.c.has&&r.price).sort((a,b)=>b.pm-a.pm), tot=rk.reduce((a,r)=>a+Math.max(0,r.pm),0), top=rk.length?Math.max(...rk.map(r=>r.pm)):1;
+      const todo=sold.filter(r=>!r.c.has).sort((a,b)=>b.um*b.price-a.um*a.price);
+      const n1=x=>String(Math.round(x*10)/10).replace(".",",");
+      $("#pl").innerHTML=`<p class="small muted" style="margin:0 0 10px">Lucro por mês = vendas por mês × lucro por peça. Usa as vendas registadas no POS nos últimos ${days} dias.</p>
+        ${rk.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>#</th><th>Produto</th><th>Vendas/mês</th><th>Lucro por peça</th><th>Lucro por mês</th><th style="min-width:140px">% do lucro</th></tr>
+        ${rk.map((r,i)=>`<tr data-go="${esc(r.key)}" style="cursor:pointer"><td class="fmt muted">${i+1}</td><td><b>${esc(r.name)}</b>${r.cl?` <span class="small muted">${r.cl}</span>`:""}${r.c.ok?"":`<div class="small" style="color:var(--red)">faltam dados</div>`}</td><td class="fmt">${n1(r.um)}</td><td class="fmt">${fmt(Math.round(r.c.prof))}</td><td class="fmt"><b>${fmt(Math.round(r.pm))}</b><div class="small muted">${inUSD(r.pm)}</div></td>
+          <td><div class="small fmt">${tot?pct(Math.max(0,r.pm)/tot):"—"}</div><div style="height:6px;background:var(--line);border-radius:3px;margin-top:4px"><div style="height:6px;border-radius:3px;background:var(--ink);width:${Math.max(2,Math.round(Math.max(0,r.pm)/top*100))}%"></div></div></td></tr>`).join("")}
+        <tr><td></td><td><b>Total</b></td><td class="fmt">${n1(rk.reduce((a,r)=>a+r.um,0))}</td><td></td><td class="fmt"><b>${fmt(Math.round(tot))}</b><div class="small muted">${inUSD(tot)}</div></td><td></td></tr></table></div>`:`<p class="empty">Ainda nenhum produto vendido tem custo. Começa pelos da lista abaixo.</p>`}
+        ${todo.length?`<h3 style="font-size:15px;margin:18px 0 4px">Preenche primeiro</h3><p class="small muted" style="margin:0 0 10px">Vendem bem mas ainda não têm custo, por isso não entram no ranking.</p>
+        <div class="card" style="overflow-x:auto"><table class="t"><tr><th>Produto</th><th>Vendas/mês</th><th>Receita por mês</th><th></th></tr>
+        ${todo.map(r=>`<tr data-go="${esc(r.key)}" style="cursor:pointer"><td><b>${esc(r.name)}</b>${r.cl?` <span class="small muted">${r.cl}</span>`:""}</td><td class="fmt">${n1(r.um)}</td><td class="fmt">${fmt(Math.round(r.um*r.price))}</td><td class="fmt small">Preencher</td></tr>`).join("")}</table></div>`:""}`;
+    }
     else { const list=d.parts.filter(p=>!q||norm(p.sku+" "+p.name+" "+(p.cat||"")+" "+(p.supplier||"")).includes(q));
       $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Categoria</th><th>Fornecedor</th><th>Preço fornecedor</th><th>Peso</th><th>Frete</th><th>Emb. + outros</th><th>Custo real</th><th>Usada em</th><th>Link</th></tr>
         ${list.map(p=>`<tr data-pt="${esc(p.sku)}" style="cursor:pointer"><td><b>${esc(p.sku)}</b><div class="small muted">${esc(p.name)}</div></td><td class="small">${esc(p.cat||"—")}</td><td class="small">${esc(p.supplier||"—")}</td>
@@ -896,6 +911,7 @@ async function vPrecos(v){
           <td>${p.link?`<a class="btn sec sm" href="${esc(p.link)}" target="_blank" rel="noopener" data-lnk>Ver ↗</a>`:`<span class="small muted">—</span>`}</td></tr>`).join("")}</table></div>`:`<p class="empty">Sem peças.</p>`; }
     const box=$("#pl .card"); if(box) $$(".pdet").forEach(x=>x.style.maxWidth=(box.clientWidth-18)+"px");
     const find=k=>rows.concat(sets).find(x=>x.key===k);
+    $$("[data-go]").forEach(t=>t.onclick=()=>{ const r=find(t.dataset.go); S.pv="prod"; S.pq=r.name; S.pf2="todos"; S.pOpen=r.key; $("#pq").value=r.name; $$("[data-pf]").forEach(x=>x.classList.toggle("on",x.dataset.pf==="todos")); draw(); });
     $$("[data-op]").forEach(t=>t.onclick=()=>{ S.pOpen=S.pOpen===t.dataset.op?"":t.dataset.op; draw(); });
     $$("[data-lnk]").forEach(a=>a.onclick=e=>e.stopPropagation());
     $$("[data-pt]").forEach(t=>t.onclick=()=>partModal(P[t.dataset.pt],()=>vPrecos(v)));
@@ -912,7 +928,7 @@ async function vPrecos(v){
       try{ await api("/settings",{method:"PUT",body:{prices:JSON.stringify(pp)}}); S.settings.prices=JSON.stringify(pp); r.p.price=r.c.min; toast("Preço atualizado"); vPrecos(v); }catch(err){toast(err.message);} });
   };
   $("#pb").innerHTML=`<div class="kpis" id="pk" style="margin-top:12px"></div>
-    <div class="srch"><input id="pq" placeholder="Pesquisar produto, conjunto, peça, código…" value="${esc(S.pq)}"><div class="cats">${[["prod","Produtos do POS"],["conj","Conjuntos"],["pecas","Peças do fornecedor"]].map(([k,l])=>`<button class="chip" data-pv="${k}">${l}</button>`).join("")}<span style="width:10px"></span><span id="pfil">${[["todos","Todos"],["falta","Faltam dados"],["ok","Completos"],["baixa","Margem baixa"]].map(([k,l])=>`<button class="chip ${S.pf2===k?"on":""}" data-pf="${k}">${l}</button>`).join("")}</span></div><div class="row" id="psort" style="gap:8px;margin-top:10px"><label class="small muted" for="pso">Ordenar por</label><select class="f" id="pso" style="max-width:260px;min-height:44px">${[["","Nome (como no POS)"],["lucro:desc","Mais lucro por peça"],["lucro:asc","Menos lucro por peça"],["margem:desc","Maior margem"],["margem:asc","Menor margem"],["mes:desc","Mais lucro por mês"],["vendas:desc","Mais vendidos"]].map(([k,l])=>`<option value="${k}" ${S.psort===k?"selected":""}>${l}</option>`).join("")}</select></div></div><div id="pl"></div>`;
+    <div class="srch"><input id="pq" placeholder="Pesquisar produto, conjunto, peça, código…" value="${esc(S.pq)}"><div class="cats">${[["prod","Produtos do POS"],["conj","Conjuntos"],["rank","Ranking de lucro"],["pecas","Peças do fornecedor"]].map(([k,l])=>`<button class="chip" data-pv="${k}">${l}</button>`).join("")}<span style="width:10px"></span><span id="pfil">${[["todos","Todos"],["falta","Faltam dados"],["ok","Completos"],["baixa","Margem baixa"]].map(([k,l])=>`<button class="chip ${S.pf2===k?"on":""}" data-pf="${k}">${l}</button>`).join("")}</span></div><div class="row" id="psort" style="gap:8px;margin-top:10px"><label class="small muted" for="pso">Ordenar por</label><select class="f" id="pso" style="max-width:260px;min-height:44px">${[["","Nome (como no POS)"],["lucro:desc","Mais lucro por peça"],["lucro:asc","Menos lucro por peça"],["margem:desc","Maior margem"],["margem:asc","Menor margem"],["mes:desc","Mais lucro por mês"],["vendas:desc","Mais vendidos"]].map(([k,l])=>`<option value="${k}" ${S.psort===k?"selected":""}>${l}</option>`).join("")}</select></div></div><div id="pl"></div>`;
   $("#pq").oninput=e=>{S.pq=e.target.value;draw();}; $("#pso").onchange=e=>{S.psort=e.target.value;draw();};
   $$("[data-pv]").forEach(b=>b.onclick=()=>{S.pv=b.dataset.pv;S.pOpen="";draw();});
   $$("[data-pf]").forEach(b=>b.onclick=()=>{S.pf2=b.dataset.pf;$$("[data-pf]").forEach(x=>x.classList.toggle("on",x===b));draw();});

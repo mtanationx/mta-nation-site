@@ -848,6 +848,7 @@ async function vPrecos(v){
     <div class="row" style="flex-wrap:wrap">${admin?`<button class="btn sec" id="pcfg">Câmbio, frete e custos</button>`:""}<button class="btn sec" id="pset">+ Conjunto</button><button class="btn" id="pnew">+ Peça</button></div></div><div id="pb"><p class="empty">A carregar…</p></div></div>`;
   let d, lg=[]; try{ [d,lg]=await Promise.all([api("/costs"),api("/logistics").then(x=>x.rows||[]).catch(()=>[])]); }catch(e){ $("#pb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
   const P={}; d.parts.forEach(p=>{ P[p.sku]=p; p.c=partCost(p); p.uses=0; });
+  S.costHist=d.hist||[]; S.costParts=P; if(lg.length) S.logRows=lg;
   const R={}; d.recipes.forEach(r=>{ (R[r.product_id+"|"+r.cor]=R[r.product_id+"|"+r.cor]||[]).push(r); if(P[r.sku]) P[r.sku].uses++; });
   const days=d.days||90, SV={}; (d.sales||[]).forEach(x=>SV[x.product_id+"|"+x.cor]=(SV[x.product_id+"|"+x.cor]||0)+x.q);
   const PK={}; (d.packs||[]).forEach(x=>PK[x.product_id+"|"+x.cor]=x.pack);
@@ -862,7 +863,7 @@ async function vPrecos(v){
   const det=r=>{ const c=r.c, nv=x=>String(x).replace(".",","); const miss=x=>`<span style="color:var(--red)">${x}</span>`;
     return `<div class="pdet">${r.it.length?`<div style="overflow-x:auto"><table class="t pt"><tr><th>Peça</th><th>Categoria</th><th>Fornecedor</th><th>Preço fornecedor</th><th>Peso</th><th>Frete</th><th>Emb. + outros</th><th>Custo real</th><th>Link</th></tr>
       ${r.it.map(i=>{ const p=P[i.sku]; if(!p) return `<tr><td colspan="9">${esc(i.sku)} ${miss("peça apagada")}</td></tr>`; return `<tr data-pt="${esc(p.sku)}" style="cursor:pointer"><td><b>${i.qty!==1?nv(i.qty)+"× ":""}${esc(p.sku)}</b><div class="small muted">${esc(p.name)}</div></td><td class="small">${esc(p.cat||"—")}</td><td class="small">${esc(p.supplier||"—")}</td>
-        <td class="fmt">${p.unit!=null?`<b>${nv(p.unit)} ${p.cur}</b><div class="small muted">${mt2(p.c.base)}</div>`:miss("em falta")}</td><td class="fmt">${p.weight!=null?nv(p.weight)+" g"+(p.weight_est?` <span class="small muted">est.</span>`:""):miss("em falta")}</td>
+        <td class="fmt">${p.unit!=null?`<b>${nv(p.unit)} ${p.cur}</b> ${chTag(histOf(p.sku).ch)}<div class="small muted">${mt2(p.c.base)}</div>`:miss("em falta")}</td><td class="fmt">${p.weight!=null?nv(p.weight)+" g"+(p.weight_est?` <span class="small muted">est.</span>`:""):miss("em falta")}</td>
         <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b></td>
         <td>${p.link?`<a class="btn sec sm" href="${esc(p.link)}" target="_blank" rel="noopener" data-lnk>Ver ↗</a>`:`<span class="small muted">—</span>`}</td></tr>`; }).join("")}</table></div>`:`<p class="small muted" style="margin:4px 0 12px">Este produto ainda não tem peças. Liga as peças do fornecedor de que é feito, ou preenche o custo dele diretamente.</p>`}
       ${c.miss.length?`<div class="small" style="color:var(--red);margin:10px 0">Faltam dados: ${c.miss.map(esc).join(" · ")}</div>`:""}
@@ -921,10 +922,10 @@ async function vPrecos(v){
         ${untr?`<p class="small muted" style="margin-top:8px">${untr} produto(s) vendidos não têm stock registado no separador Stock, por isso não aparecem aqui.</p>`:""}`;
     }
     else { const list=d.parts.filter(p=>!q||norm(p.sku+" "+p.name+" "+(p.cat||"")+" "+(p.supplier||"")).includes(q));
-      $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Categoria</th><th>Fornecedor</th><th>Preço fornecedor</th><th>Peso</th><th>Frete</th><th>Emb. + outros</th><th>Custo real</th><th>Usada em</th><th>Link</th></tr>
+      $("#pl").innerHTML=list.length?`<div class="card" style="overflow-x:auto"><table class="t"><tr><th>Peça</th><th>Categoria</th><th>Fornecedor</th><th>Preço fornecedor</th><th>Peso</th><th>Frete</th><th>Emb. + outros</th><th>Custo real</th><th>Variação</th><th>Usada em</th><th>Link</th></tr>
         ${list.map(p=>`<tr data-pt="${esc(p.sku)}" style="cursor:pointer"><td><b>${esc(p.sku)}</b><div class="small muted">${esc(p.name)}</div></td><td class="small">${esc(p.cat||"—")}</td><td class="small">${esc(p.supplier||"—")}</td>
           <td class="fmt">${p.unit!=null?`<b>${String(p.unit).replace(".",",")} ${p.cur}</b>`:`<span class="small" style="color:var(--red)">em falta</span>`}<div class="small muted">${mt2(p.c.base)}</div></td><td class="fmt">${p.weight!=null?String(p.weight).replace(".",",")+" g"+(p.weight_est?" <span class='small muted'>est.</span>":""):`<span class="small" style="color:var(--red)">em falta</span>`}</td>
-          <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b><div class="small muted">${inUSD(p.c.real)}</div></td><td class="small">${p.uses||"—"}</td>
+          <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b><div class="small muted">${inUSD(p.c.real)}</div></td><td class="small">${(()=>{ const H=histOf(p.sku); return (chTag(H.ch)||(H.buy.length>1?"igual":"—"))+(H.qd!=null&&H.qd<-0.005?`<div class="muted">cotação ${chTag(H.qd)}</div>`:""); })()}</td><td class="small">${p.uses||"—"}</td>
           <td>${p.link?`<a class="btn sec sm" href="${esc(p.link)}" target="_blank" rel="noopener" data-lnk>Ver ↗</a>`:`<span class="small muted">—</span>`}</td></tr>`).join("")}</table></div>`:`<p class="empty">Sem peças.</p>`; }
     const box=$("#pl .card"); if(box) $$(".pdet").forEach(x=>x.style.maxWidth=(box.clientWidth-18)+"px");
     const find=k=>rows.concat(sets).find(x=>x.key===k);
@@ -954,6 +955,46 @@ async function vPrecos(v){
   const cf=$("#pcfg"); if(cf) cf.onclick=()=>costCfgModal(()=>vPrecos(v));
   draw();
 }
+// histórico de preços do fornecedor: compras/alterações vs cotações, comparados em MT ao câmbio de hoje
+const HBUY=k=>k!=="Cotação";
+function histOf(sku){ const h=(S.costHist||[]).filter(x=>x.sku===sku); const buy=h.filter(x=>HBUY(x.kind)), q=h.filter(x=>!HBUY(x.kind));
+  const mt=x=>x.unit*PRATE(x.cur), last=buy[buy.length-1], prev=buy[buy.length-2];
+  const ch=last&&prev&&mt(prev)?mt(last)/mt(prev)-1:null;
+  const bq=q.length?q.slice().sort((a,b)=>mt(a)-mt(b))[0]:null, qd=bq&&last&&mt(last)?mt(bq)/mt(last)-1:null;
+  return {h,buy,q,last,prev,ch,bq,qd,mt}; }
+const chTag=(v,neg)=>v==null||Math.abs(v)<0.005?"":`<span style="color:${(v>0)!==!!neg?"var(--red)":"var(--grn)"};font-weight:600">${v>0?"▲":"▼"} ${pct(Math.abs(v))}</span>`;
+function histBlock(m,sku,after,cmp){
+  const box=$("#hist",m); if(!box) return;
+  const draw=()=>{ const H=histOf(sku), mt=H.mt; let prevBuy=null;
+    const rows=H.h.map(x=>{ const d=HBUY(x.kind)&&prevBuy?mt(x)/mt(prevBuy)-1:null; if(HBUY(x.kind)) prevBuy=x; const lo=x.log_id&&(S.logRows||[]).find(r=>r.id===x.log_id);
+      return `<div class="row" style="gap:8px;padding:8px 0;border-bottom:1px solid var(--line);align-items:flex-start"><div style="flex:1"><b>${String(x.unit).replace(".",",")} ${x.cur}</b> <span class="small muted">${mt2(mt(x))}</span> ${chTag(d)}
+        <div class="small muted">${dmy(x.day)} · ${esc(x.kind)}${x.moq?` · MOQ ${x.moq}`:""}${x.supplier?` · ${esc(x.supplier)}`:""}${lo?` · ${esc(lo.name)}`:""}${x.notes?` · ${esc(x.notes)}`:""}</div></div>
+        <button class="qbtn" data-hdel="${x.id}" aria-label="Apagar">${ic("x")}</button></div>`; }).reverse().join("");
+    box.innerHTML=`<label class="l">Histórico de preços do fornecedor</label>
+      ${H.ch!=null?`<div class="small" style="margin-bottom:4px">Última compra vs anterior: ${chTag(H.ch)||"igual"}</div>`:""}${!H.last&&H.bq&&cmp&&cmp()?`<div class="small" style="margin-bottom:4px">Melhor cotação vs custo atual das peças (${mt2(cmp())}): ${chTag(mt(H.bq)/cmp()-1)||"igual"}</div>`:""}${H.qd!=null?`<div class="small" style="margin-bottom:4px">Melhor cotação vs última compra: ${chTag(H.qd)||"igual"} (${String(H.bq.unit).replace(".",",")} ${H.bq.cur}${H.bq.moq?", MOQ "+H.bq.moq:""})</div>`:""}
+      ${rows||`<p class="small muted">Ainda sem registos.</p>`}
+      <button class="btn sec" id="h_add" style="width:100%;margin-top:8px">+ Registar preço (encomenda ou cotação)</button><div id="h_form"></div>`;
+    $$("[data-hdel]",box).forEach(b=>b.onclick=async()=>{ if(!await confirmBox("Apagar este registo de preço?",{ok:"Apagar",danger:true})) return; try{ await api("/costs/hist/"+b.dataset.hdel,{method:"DELETE"}); S.costHist=S.costHist.filter(x=>x.id!==+b.dataset.hdel); draw(); after&&after(true); }catch(e){toast(e.message);} });
+    $("#h_add",box).onclick=()=>{ let kind="Encomenda", cur=(H.last&&H.last.cur)||"CNY"; const f=$("#h_form",box);
+      f.innerHTML=`<div class="opts" style="margin-top:10px">${["Encomenda","Cotação"].map(k=>`<button class="opt ${k===kind?"on":""}" data-hk="${k}">${k}</button>`).join("")}</div>
+        <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Data</label><input class="f" type="date" id="h_day" value="${S.today}"></div><div style="flex:1"><label class="l">Preço por unidade</label><input class="f" id="h_unit" inputmode="decimal"></div></div>
+        <label class="l">Moeda</label><div class="opts">${PCURS.map(x=>`<button class="opt ${x===cur?"on":""}" data-hc="${x}">${x}</button>`).join("")}</div>
+        <div id="h_enc"><label class="l">Encomenda na Logística</label><select class="f" id="h_log"><option value="">— nenhuma —</option>${(S.logRows||[]).slice().sort((a,b)=>(b.order_day||"").localeCompare(a.order_day||"")).map(r=>`<option value="${r.id}">${esc(r.name)}${r.order_day?" · "+dmy(r.order_day):""}</option>`).join("")}</select>
+          <label class="row small" style="gap:8px;min-height:44px"><input type="checkbox" id="h_apply" checked> Usar como custo atual da peça</label></div>
+        <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Fornecedor</label><input class="f" id="h_sup"></div><div style="flex:1"><label class="l">MOQ</label><input class="f" id="h_moq" inputmode="numeric"></div></div>
+        <label class="l">Notas</label><input class="f" id="h_notes" placeholder="ex: preço para 100+ peças">
+        <button class="btn" id="h_sv" style="width:100%;margin-top:10px">Guardar preço</button>`;
+      const enc=()=>{ $("#h_enc",f).style.display=kind==="Encomenda"?"":"none"; $("#h_apply",f).parentElement.style.display=(S.costParts||{})[sku]?"":"none"; };
+      $$("[data-hk]",f).forEach(b=>b.onclick=()=>{ kind=b.dataset.hk; $$("[data-hk]",f).forEach(x=>x.classList.toggle("on",x===b)); enc(); });
+      $$("[data-hc]",f).forEach(b=>b.onclick=()=>{ cur=b.dataset.hc; $$("[data-hc]",f).forEach(x=>x.classList.toggle("on",x===b)); }); enc();
+      $("#h_sv",f).onclick=async()=>{ const u=$("#h_unit",f).value.trim().replace(",","."); if(!u||!isFinite(+u)){ toast("Escreve o preço"); return; }
+        const apply=kind==="Encomenda"&&$("#h_apply",f).checked&&!!(S.costParts||{})[sku];
+        const body={sku,day:$("#h_day",f).value,unit:u,cur,kind,log_id:kind==="Encomenda"?$("#h_log",f).value:"",supplier:$("#h_sup",f).value.trim(),moq:$("#h_moq",f).value.trim(),notes:$("#h_notes",f).value.trim(),apply};
+        try{ await api("/costs/hist",{method:"POST",body}); const d=await api("/costs"); S.costHist=d.hist||[]; toast(apply?"Preço guardado e custo atualizado":"Preço guardado"); draw(); after&&after(apply); }catch(e){toast(e.message);} };
+    };
+  };
+  draw();
+}
 function costCfgModal(after){
   const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["sale_pct","Custo de Comissão (% do preço de venda)",3],["sale_fixed","Embalagem padrão (MT): usada nos produtos que não têm a sua",0],["target_margin","Margem alvo (%)",60]];
   const pctK=k=>k==="iva"||k==="target_margin"||k==="sale_pct";
@@ -981,14 +1022,15 @@ function partModal(p,after,init){
     <div class="row" style="gap:10px"><div style="flex:1"><label class="l">Embalagem / un. (MT)</label><input class="f" id="p_pack" inputmode="decimal" value="${nv(p.pack)}"></div><div style="flex:1"><label class="l">Outros / un. (MT)</label><input class="f" id="p_oth" inputmode="decimal" value="${nv(p.other)}"></div></div>
     <label class="l">Notas</label><input class="f" id="p_notes" value="${esc(p.notes||"")}">
     <div class="small muted" id="p_calc" style="margin-top:8px"></div>
-    <button class="btn" id="p_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<button class="btn sec" id="p_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar peça</button>`}</div>`;
+    <button class="btn" id="p_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<div id="hist" style="margin-top:14px"></div>`}${isNew?"":`<button class="btn sec" id="p_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar peça</button>`}</div>`;
   const val=()=>({name:$("#p_name",m).value.trim(),cat:$("#p_cat",m).value.trim(),supplier:$("#p_sup",m).value.trim(),link:$("#p_link",m).value.trim(),unit:$("#p_unit",m).value.trim().replace(",","."),cur,weight:$("#p_w",m).value.trim().replace(",","."),weight_est:$("#p_west",m).checked,pack:$("#p_pack",m).value.trim().replace(",","."),other:$("#p_oth",m).value.trim().replace(",","."),notes:$("#p_notes",m).value.trim()});
   const calc=()=>{ const b=val(); const c=partCost({unit:+b.unit||0,cur:b.cur,weight:b.weight===""?null:+b.weight,pack:+b.pack||0,other:+b.other||0}); $("#p_calc",m).textContent=`Custo real: ${mt2(c.real)} (${inUSD(c.real)}) = ${mt2(c.base)} + frete ${mt2(c.fr)}${c.extra?" + "+mt2(c.extra):""}${c.noW?" · sem peso, frete não contado":""}`; };
   $$("input",m).forEach(i=>i.addEventListener("input",calc)); $$("[data-cu]",m).forEach(b=>b.onclick=()=>{cur=b.dataset.cu;$$("[data-cu]",m).forEach(x=>x.classList.toggle("on",x===b));calc();}); calc();
   $("#p_sv",m).onclick=async()=>{ const b=val(); const sku=isNew?$("#p_sku",m).value.trim().toUpperCase().replace(/[^\w.-]/g,"-"):p.sku; if(!sku){toast("Escreve o código");return;}
     try{ await api("/costs/parts/"+encodeURIComponent(sku),{method:"PUT",body:b}); if(init&&init.link) await init.link(sku); m.remove(); toast(init&&init.link?"Custo guardado e ligado ao produto":"Peça guardada"); after(); }catch(e){toast(e.message);} };
+  let dirty=false; if(!isNew) histBlock(m,p.sku,ap=>{ dirty=true; if(ap){ const x=S.costHist.filter(h=>h.sku===p.sku&&h.kind==="Encomenda").pop(); if(x){ $("#p_unit",m).value=String(x.unit).replace(".",","); cur=x.cur; $$("[data-cu]",m).forEach(b=>b.classList.toggle("on",b.dataset.cu===cur)); calc(); } } });
   const dl=$("#p_del",m); if(dl) dl.onclick=async()=>{ if(!await confirmBox(`Apagar a peça ${p.sku}?${p.uses?` É usada em ${p.uses} produto(s), que ficam sem ela.`:""}`,{ok:"Apagar",danger:true})) return; try{ await api("/costs/parts/"+encodeURIComponent(p.sku),{method:"DELETE"}); m.remove(); toast("Peça apagada"); after(); }catch(e){toast(e.message);} };
-  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  $("[data-x]",m).onclick=()=>{ m.remove(); if(dirty) after(); }; m.onclick=e=>{if(e.target===m){ m.remove(); if(dirty) after(); }};
   document.body.appendChild(m);
 }
 function recipeModal(r,parts,after){
@@ -1028,7 +1070,7 @@ function setModal(st,items0,parts,after,pack0){
     <select class="f" id="st_add" style="margin-top:8px"><option value="">+ juntar peça…</option>${parts.map(p=>`<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}</select>
     <label class="l">Notas</label><input class="f" id="st_notes" value="${esc(st.notes||"")}">
     <div class="small" id="st_c" style="margin-top:10px"></div>
-    <button class="btn" id="st_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<button class="btn sec" id="st_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar conjunto</button>`}</div>`;
+    <button class="btn" id="st_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<div id="hist" style="margin-top:14px"></div>`}${isNew?"":`<button class="btn sec" id="st_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar conjunto</button>`}</div>`;
   $("#st_add",m).onchange=e=>{ const k=e.target.value; if(k&&!items.some(i=>i.sku===k)) items.push({sku:k,qty:1}); e.target.value=""; drawM(); };
   $("#st_pr",m).oninput=drawM; $("#st_pk",m).oninput=drawM;
   $("#st_sv",m).onclick=async()=>{ const code=isNew?$("#st_code",m).value.trim().toUpperCase().replace(/[^\w.-]/g,"-"):st.code; if(!code){toast("Escreve o código");return;}
@@ -1036,7 +1078,7 @@ function setModal(st,items0,parts,after,pack0){
     const pr=$("#st_pr",m).value.trim().replace(/\./g,"").replace(",",".");
     try{ await api("/costs/sets/"+encodeURIComponent(code),{method:"PUT",body:{name:$("#st_name",m).value.trim(),price:pr,notes:$("#st_notes",m).value.trim(),items}}); const pkv=$("#st_pk",m).value.trim(); await api("/costs/pack",{method:"PUT",body:{product_id:"set:"+code,cor:"-",pack:pkv===""?null:pkv.replace(",",".")}}); m.remove(); toast("Conjunto guardado"); after(); }catch(e){toast(e.message);} };
   const dl=$("#st_del",m); if(dl) dl.onclick=async()=>{ if(!await confirmBox(`Apagar o conjunto ${st.code}? As peças ficam.`,{ok:"Apagar",danger:true})) return; try{ await api("/costs/sets/"+encodeURIComponent(st.code),{method:"DELETE"}); m.remove(); toast("Conjunto apagado"); after(); }catch(e){toast(e.message);} };
-  $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
+  if(!isNew) histBlock(m,st.code,null,()=>costCalc(items,PM,0).base); $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m); drawM();
 }
 

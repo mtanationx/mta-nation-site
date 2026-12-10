@@ -39,12 +39,22 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS cash_moves(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT, type TEXT NOT NULL, amount INTEGER NOT NULL, counted INTEGER, expected INTEGER, user_id INTEGER, notes TEXT)`,
 ];
 let ready = false;
+const ALTERS = [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`];
+// Arranque a frio: 1 leitura do catálogo em vez de ~21 consultas seguidas ao D1.
+// Só cria tabelas/índices/colunas que faltam; numa base já migrada não escreve nada.
 async function init(db) {
   if (ready) return;
-  await db.batch(SCHEMA.map(s => db.prepare(s)));
-  for (const q of [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`]) { try { await db.prepare(q).run(); } catch (e) { /* já existe */ } }
+  const have = {};
+  try { const { results } = await db.prepare(`SELECT name, sql FROM sqlite_master WHERE type IN ('table','index')`).all(); for (const r of results) have[r.name] = r.sql || ""; } catch (e) {}
+  const missing = SCHEMA.filter(q => { const m = q.match(/IF NOT EXISTS (\w+)/); return !m || !(m[1] in have); });
+  if (missing.length) await db.batch(missing.map(q => db.prepare(q)));
+  for (const q of ALTERS) {
+    const [, t, col] = q.match(/ALTER TABLE (\w+) ADD COLUMN (\w+)/);
+    if (have[t] && new RegExp(`\\b${col}\\b`).test(have[t])) continue;
+    try { await db.prepare(q).run(); } catch (e) { /* já existe */ }
+  }
   try { await db.prepare(`UPDATE users SET role='seller', commission=-1 WHERE name='Azevedo' AND pin_hash LIKE 'hist-%' AND role='manager'`).run(); } catch (e) {}
-  try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {}
+  if (!("sales_cust" in have)) { try { await db.prepare(`CREATE INDEX IF NOT EXISTS sales_cust ON sales(customer_id)`).run(); } catch (e) {} }
   ready = true;
 }
 

@@ -27,6 +27,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS logistics_files(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS product_costs(product_id TEXT PRIMARY KEY, unit REAL NOT NULL, cur TEXT NOT NULL DEFAULT 'USD', log_id INTEGER, notes TEXT, ts INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS cost_parts(sku TEXT PRIMARY KEY, name TEXT NOT NULL, cat TEXT, supplier TEXT, link TEXT, unit REAL, cur TEXT NOT NULL DEFAULT 'CNY', weight REAL, weight_est INTEGER NOT NULL DEFAULT 0, pack REAL, other REAL, notes TEXT, ts INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS cost_sets(code TEXT PRIMARY KEY, name TEXT NOT NULL, price REAL, notes TEXT, ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS product_recipe(product_id TEXT NOT NULL, cor TEXT NOT NULL, sku TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1, PRIMARY KEY(product_id,cor,sku))`,
   `CREATE TABLE IF NOT EXISTS logistics_invoices(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL, name TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, created INTEGER, user_id INTEGER)`,
@@ -114,6 +115,13 @@ const PART_SEED = [
 const RECIPE_SEED = [["crucifixo","ouro","CRUZ-DOU"],["crucifixo","ouro","CURB2-DOU"],["crucifixo","prata","CRUZ-PRA"],["crucifixo","prata","CURB2-PRA"],
   ["rosa","ouro","ROSA-DOU"],["rosa","ouro","CURB2-DOU"],["rosa","prata","ROSA-PRA"],["rosa","prata","CURB2-PRA"],
   ["fio-curb-2mm","ouro","CURB2-DOU"],["fio-curb-2mm","prata","CURB2-PRA"],["fio-rope-3mm","ouro","ROPE3-DOU"],["fio-rope-3mm","prata","ROPE3-PRA"]];
+
+// conjuntos da folha que não existem como produto no POS (peças em product_recipe com product_id 'set:CODE', cor '-')
+const SET_SEED = [
+  ["COLAR-CRUZ-ROPE-DOU","Colar crucifixo + rope 3 mm dourado",null,["CRUZ-DOU","ROPE3-DOU"]],["COLAR-CRUZ-ROPE-PRA","Colar crucifixo + rope 3 mm prateado",null,["CRUZ-PRA","ROPE3-PRA"]],
+  ["COLAR-ROSA-ROPE-DOU","Colar rosa + rope 3 mm dourado",null,["ROSA-DOU","ROPE3-DOU"]],["COLAR-ROSA-ROPE-PRA","Colar rosa + rope 3 mm prateado",null,["ROSA-PRA","ROPE3-PRA"]],
+  ["CONJ-CRUZ-DUPLO-DOU","Conjunto crucifixo duplo (curb + rope) dourado",2200,["CRUZ-DOU","CURB2-DOU","ROPE3-DOU"]],["CONJ-CRUZ-DUPLO-PRA","Conjunto crucifixo duplo (curb + rope) prateado",2200,["CRUZ-PRA","CURB2-PRA","ROPE3-PRA"]],
+  ["CONJ-ROSA-DUPLO-DOU","Conjunto rosa duplo (curb + rope) dourado",2200,["ROSA-DOU","CURB2-DOU","ROPE3-DOU"]],["CONJ-ROSA-DUPLO-PRA","Conjunto rosa duplo (curb + rope) prateado",2200,["ROSA-PRA","CURB2-PRA","ROPE3-PRA"]]];
 
 async function auth(req, db) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -1022,8 +1030,21 @@ export async function onRequest(ctx) {
           [db.prepare(`INSERT INTO settings(k,v) VALUES('parts_seeded','1') ON CONFLICT(k) DO NOTHING`)]);
       await db.batch(st);
     }
-    const [pR, rR, oR] = await db.batch([db.prepare(`SELECT * FROM cost_parts ORDER BY cat, sku`), db.prepare(`SELECT * FROM product_recipe ORDER BY product_id, cor, sku`), db.prepare(`SELECT * FROM product_costs`)]);
-    return json({ parts: pR.results, recipes: rR.results, old: oR.results });
+    if (!(await db.prepare(`SELECT v FROM settings WHERE k='sets_seeded'`).first())) {
+      const now = Date.now();
+      await db.batch(SET_SEED.map(([c, n, pr]) => db.prepare(`INSERT INTO cost_sets(code,name,price,ts) VALUES(?,?,?,?) ON CONFLICT(code) DO NOTHING`).bind(c, n, pr, now))
+        .concat(SET_SEED.flatMap(([c, , , items]) => items.map(k => db.prepare(`INSERT INTO product_recipe(product_id,cor,sku,qty) VALUES(?,'-',?,1) ON CONFLICT DO NOTHING`).bind("set:" + c, k))),
+          [["sale_pct", "0.03"], ["sale_fixed", "0"], ["sets_seeded", "1"]].map(([k, v]) => db.prepare(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING`).bind(k, v))));
+    }
+    // vendas dos últimos 90 dias por produto e cor (para média por mês)
+    const since = mzDay(Date.now() - 90 * 864e5);
+    const [pR, rR, oR, sR, vR, fR] = await db.batch([db.prepare(`SELECT * FROM cost_parts ORDER BY cat, sku`), db.prepare(`SELECT * FROM product_recipe ORDER BY product_id, cor, sku`), db.prepare(`SELECT * FROM product_costs`),
+      db.prepare(`SELECT * FROM cost_sets ORDER BY code`),
+      db.prepare(`SELECT i.product_id, i.cor, SUM(i.qty) q, SUM(i.qty*i.unit_price) v FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.void=0 AND s.day>=? AND i.product_id<>'hist' GROUP BY i.product_id, i.cor`).bind(since),
+      db.prepare(`SELECT MIN(s.day) d FROM sales s JOIN sale_items i ON i.sale_id=s.id WHERE s.void=0 AND s.day>=? AND i.product_id<>'hist'`).bind(since)]);
+    // média por mês: vendas registadas no POS (o histórico importado não tem produto, só texto) a dividir pelos dias desde a primeira venda na janela
+    const days = fR.results[0] && fR.results[0].d ? Math.max(7, Math.round((Date.parse(today()) - Date.parse(fR.results[0].d)) / 864e5) + 1) : 90;
+    return json({ parts: pR.results, recipes: rR.results, old: oR.results, sets: sR.results, sales: vR.results, days });
   }
   const cpM = path.match(/^\/costs\/parts\/([\w.-]+)$/);
   if (cpM && m === "PUT") {
@@ -1045,13 +1066,30 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
 
+  const csM = path.match(/^\/costs\/sets\/([\w.-]+)$/);
+  if (csM && m === "PUT") {
+    const code = csM[1].toUpperCase().slice(0, 40), b = body || {};
+    if (!String(b.name || "").trim()) return err("Escreve o nome do conjunto");
+    const items = (Array.isArray(b.items) ? b.items : []).filter(i => i && i.sku && numN(i.qty) > 0).slice(0, 10);
+    if (items.length < 2) return err("Um conjunto tem pelo menos 2 peças");
+    await db.batch([db.prepare(`INSERT INTO cost_sets(code,name,price,notes,ts) VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name,price=excluded.price,notes=excluded.notes,ts=excluded.ts`)
+      .bind(code, String(b.name).trim().slice(0, 120), numN(b.price), String(b.notes || "").slice(0, 300), Date.now()),
+      db.prepare(`DELETE FROM product_recipe WHERE product_id=? AND cor='-'`).bind("set:" + code)]
+      .concat(items.map(i => db.prepare(`INSERT INTO product_recipe(product_id,cor,sku,qty) VALUES(?,'-',?,?) ON CONFLICT DO NOTHING`).bind("set:" + code, String(i.sku).slice(0, 40), numN(i.qty)))));
+    return json({ ok: true, code });
+  }
+  if (csM && m === "DELETE") {
+    await db.batch([db.prepare(`DELETE FROM product_recipe WHERE product_id=?`).bind("set:" + csM[1]), db.prepare(`DELETE FROM cost_sets WHERE code=?`).bind(csM[1])]);
+    return json({ ok: true });
+  }
+
   // Cópia de segurança: todas as tabelas (sem PINs, sessões nem ficheiros pesados) — só o admin
   if (path === "/export" && m === "GET") {
     if (!admin) return err("Só o admin", 403);
     const T = { "Vendas": "SELECT s.*, u.name AS vendedor FROM sales s LEFT JOIN users u ON u.id=s.user_id ORDER BY s.id", "Artigos vendidos": "SELECT * FROM sale_items ORDER BY id",
       "Despesas": "SELECT * FROM expenses ORDER BY id", "Givings": "SELECT * FROM giving ORDER BY id", "Caixa": "SELECT * FROM cash_moves ORDER BY id", "Fechos": "SELECT * FROM day_close ORDER BY day",
       "Stock": "SELECT * FROM stock ORDER BY product_id,cor,size", "Movimentos stock": "SELECT * FROM stock_log ORDER BY id", "Logística": "SELECT * FROM logistics ORDER BY id",
-      "Peças (custos)": "SELECT * FROM cost_parts ORDER BY sku", "Produtos = peças": "SELECT * FROM product_recipe ORDER BY product_id,cor,sku", "Clientes": "SELECT * FROM customers ORDER BY id",
+      "Peças (custos)": "SELECT * FROM cost_parts ORDER BY sku", "Produtos = peças": "SELECT * FROM product_recipe ORDER BY product_id,cor,sku", "Conjuntos": "SELECT * FROM cost_sets ORDER BY code", "Clientes": "SELECT * FROM customers ORDER BY id",
       "Reservas": "SELECT * FROM reservations ORDER BY id", "Entregas": "SELECT * FROM deliveries ORDER BY id", "Avaliações": "SELECT * FROM reviews ORDER BY id", "Campanhas": "SELECT * FROM campaigns ORDER BY id",
       "Ponto": "SELECT * FROM shifts ORDER BY id", "Equipa": "SELECT id,name,role,commission,active,created FROM users ORDER BY id", "Configurações": "SELECT * FROM settings WHERE k NOT LIKE '%token%' AND k NOT LIKE '%secret%' AND k NOT LIKE '%key%' ORDER BY k" };
     const names = Object.keys(T), res = await db.batch(names.map(n => db.prepare(T[n])));

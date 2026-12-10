@@ -41,7 +41,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS cash_moves(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT, type TEXT NOT NULL, amount INTEGER NOT NULL, counted INTEGER, expected INTEGER, user_id INTEGER, notes TEXT)`,
 ];
 let ready = false;
-const ALTERS = [`ALTER TABLE logistics ADD COLUMN has_invoice INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`];
+const ALTERS = [`ALTER TABLE logistics ADD COLUMN parent_id INTEGER`, `ALTER TABLE logistics ADD COLUMN has_invoice INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`];
 // Arranque a frio: 1 leitura do catálogo em vez de ~21 consultas seguidas ao D1.
 // Só cria tabelas/índices/colunas que faltam; numa base já migrada não escreve nada.
 async function init(db) {
@@ -937,7 +937,7 @@ export async function onRequest(ctx) {
     await ensureLogSeed();
     const mig = (await db.prepare(`SELECT id,supplier FROM logistics WHERE supplier LIKE 'http%' AND (supplier_url IS NULL OR supplier_url='')`).all()).results;
     for (const r of mig) { let nm = ""; try { const h = new URL(r.supplier).hostname.replace(/^www\./, "").split("."); nm = h.length > 2 ? h[0] + " · " + h[1] : h[0]; } catch (e) {} await db.prepare(`UPDATE logistics SET supplier=?, supplier_url=? WHERE id=?`).bind(nm, r.supplier, r.id).run(); }
-    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,supplier_url,brand,tracking,notes,has_file,has_invoice,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
+    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,supplier_url,brand,tracking,notes,has_file,has_invoice,pay_method,pickup_method,parent_id FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
     return json({ rows });
   }
   const LF = ["name", "order_day", "arrival_day", "status", "via", "supplier", "supplier_url", "brand", "tracking", "notes", "pay_method", "pickup_method"];
@@ -957,6 +957,7 @@ export async function onRequest(ctx) {
   if (path === "/logistics" && m === "POST") {
     if (!String(body.name || "").trim()) return err("Escreve o nome da encomenda");
     const r = await db.prepare(`INSERT INTO logistics(${LF.join(",")},usd,zar,mzn,pickup,user_id,ts) VALUES(${LF.map(() => "?").join(",")},?,?,?,?,?,?)`).bind(...LF.map(k => String(body[k] || "").slice(0, 300)), numOrNull(body.usd), numOrNull(body.zar), body.mzn === "" || body.mzn == null ? null : Math.round(+body.mzn), body.pickup === "" || body.pickup == null ? null : Math.round(+body.pickup), user.id, Date.now()).run();
+    if (body.parent_id) await db.prepare(`UPDATE logistics SET parent_id=? WHERE id=? AND ?<>id`).bind(+body.parent_id, r.meta.last_row_id, +body.parent_id).run();
     try { await saveLogFile(r.meta.last_row_id, body.file); await saveLogInvoice(r.meta.last_row_id, body.invoice, body.invoice_name); } catch (e) { return err(e.message); }
     return json({ ok: true, id: r.meta.last_row_id });
   }
@@ -966,13 +967,15 @@ export async function onRequest(ctx) {
     LF.forEach(k => { if (body[k] != null) { sets.push(`${k}=?`); b.push(String(body[k]).slice(0, 300)); } });
     if (body.usd !== undefined) { sets.push("usd=?"); b.push(numOrNull(body.usd)); }
     if (body.zar !== undefined) { sets.push("zar=?"); b.push(numOrNull(body.zar)); }
+    // pagamento do mesmo envio (ex.: 50% + 50%): liga a outra encomenda; o levantamento fica só na principal
+    if (body.parent_id !== undefined) { const pid = body.parent_id ? +body.parent_id : null; if (pid === +lM[1]) return err("Uma encomenda não pode ser parte dela própria"); sets.push("parent_id=?"); b.push(pid); }
     ["mzn", "pickup"].forEach(k => { if (body[k] !== undefined) { sets.push(`${k}=?`); b.push(body[k] === "" || body[k] == null ? null : Math.round(+body[k])); } });
     if (sets.length) await db.prepare(`UPDATE logistics SET ${sets.join(",")} WHERE id=?`).bind(...b, +lM[1]).run();
     try { await saveLogFile(+lM[1], body.file); await saveLogInvoice(+lM[1], body.invoice, body.invoice_name); } catch (e) { return err(e.message); }
     return json({ ok: true });
   }
   if (lM && m === "DELETE") {
-    await db.batch([db.prepare(`DELETE FROM logistics_files WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics_invoices WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics WHERE id=?`).bind(+lM[1])]);
+    await db.batch([db.prepare(`DELETE FROM logistics_files WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics_invoices WHERE log_id=?`).bind(+lM[1]), db.prepare(`UPDATE logistics SET parent_id=NULL WHERE parent_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics WHERE id=?`).bind(+lM[1])]);
     return json({ ok: true });
   }
   const lfM = path.match(/^\/logistics\/(\d+)\/file$/);
@@ -997,7 +1000,7 @@ export async function onRequest(ctx) {
   if (path === "/costs" && m === "GET") {
     const [cR, lR] = await db.batch([
       db.prepare(`SELECT c.*, u.name AS by_name FROM product_costs c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.product_id`),
-      db.prepare(`SELECT id,name,order_day,status,usd,zar,mzn,pickup,has_invoice FROM logistics ORDER BY order_day DESC, id DESC`)]);
+      db.prepare(`SELECT id,name,order_day,status,usd,zar,mzn,pickup,has_invoice,parent_id FROM logistics ORDER BY order_day DESC, id DESC`)]);
     return json({ rows: cR.results, orders: lR.results });
   }
   const costM = path.match(/^\/costs\/([\w-]+)$/);

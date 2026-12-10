@@ -830,16 +830,16 @@ const partCost=p=>{ const fk=+(S.settings.freight_kg||1900); const base=(+p.unit
 const corsOf=p=>p.mats?[["ouro","Dourado"],["prata","Prateado"]]:[["-",""]];
 const SALEP=()=>S.settings.sale_pct!=null&&S.settings.sale_pct!==""?+S.settings.sale_pct:0.03;
 // custo, lucro, margem e preço mínimo de um produto ou conjunto (lista de peças × quantidade)
-function costCalc(items,P,price){
+function costCalc(items,P,price,own){
   const iva=+(S.settings.iva||0), target=+(S.settings.target_margin||0.6), sp=SALEP(), sf=+(S.settings.sale_fixed||0);
   let base=0,fr=0,ext=0,packP=0,oth=0; const miss=[];
   items.forEach(i=>{ const p=P[i.sku]; if(!p){ miss.push(i.sku+": peça apagada"); return; } base+=i.qty*p.c.base; fr+=i.qty*p.c.fr; ext+=i.qty*p.c.extra; packP+=i.qty*(+p.pack||0); oth+=i.qty*(+p.other||0);
     const m=[]; if(p.unit==null) m.push("custo"); if(p.weight==null) m.push("peso"); if(m.length) miss.push(p.sku+": sem "+m.join(" e ")); });
   if(!items.length) miss.push("sem peças ligadas");
-  const packT=packP+sf; if(items.length&&!packT) miss.push("sem custo de embalagem");
+  const pk=own!=null?+own:sf, packT=packP+pk; if(items.length&&!packT) miss.push("sem custo de embalagem");
   // custo real = peças + frete + outros + embalagem (por peça e por venda); a comissão é à parte, em % do preço
   const cost=base+fr+oth+packT, pr=+price||0, rev=pr/(1+iva), comm=pr*sp, prof=rev-cost-comm, den=(1-target)/(1+iva)-sp;
-  return {base,fr,oth,packP,packT,cost,pr,rev,ivaA:pr-rev,comm,prof,mg:items.length&&rev?prof/rev:null,min:items.length&&den>0?Math.ceil(cost/den/50)*50:null,miss,ok:!miss.length,has:items.length>0,target,sp,sf,iva};
+  return {base,fr,oth,packP,packT,cost,pr,rev,ivaA:pr-rev,comm,prof,mg:items.length&&rev?prof/rev:null,min:items.length&&den>0?Math.ceil(cost/den/50)*50:null,miss,ok:!miss.length,has:items.length>0,target,sp,sf,iva,pk,own:own!=null};
 }
 async function vPrecos(v){
   const admin=S.user.role==="admin";
@@ -850,7 +850,8 @@ async function vPrecos(v){
   const P={}; d.parts.forEach(p=>{ P[p.sku]=p; p.c=partCost(p); p.uses=0; });
   const R={}; d.recipes.forEach(r=>{ (R[r.product_id+"|"+r.cor]=R[r.product_id+"|"+r.cor]||[]).push(r); if(P[r.sku]) P[r.sku].uses++; });
   const days=d.days||90, SV={}; (d.sales||[]).forEach(x=>SV[x.product_id+"|"+x.cor]=(SV[x.product_id+"|"+x.cor]||0)+x.q);
-  const mk=r=>{ r.c=costCalc(r.it,P,r.price); r.um=r.sold!=null?r.sold/days*30:null; r.pm=r.um!=null&&r.c.has?r.um*r.c.prof:null; return r; };
+  const PK={}; (d.packs||[]).forEach(x=>PK[x.product_id+"|"+x.cor]=x.pack);
+  const mk=r=>{ r.pid=r.set?"set:"+r.set.code:r.p.id; r.pc=r.set?"-":r.cor; r.c=costCalc(r.it,P,r.price,PK[r.pid+"|"+r.pc]); r.um=r.sold!=null?r.sold/days*30:null; r.pm=r.um!=null&&r.c.has?r.um*r.c.prof:null; return r; };
   const rows=[]; S.products.forEach(p=>corsOf(p).forEach(([cor,cl])=>rows.push(mk({key:"p|"+p.id+"|"+cor,p,cor,cl,name:p.name,cat:p.cat||"",price:p.price||0,it:R[p.id+"|"+cor]||[],sold:SV[p.id+"|"+cor]||0}))));
   const sets=(d.sets||[]).map(s=>mk({key:"s|"+s.code,set:s,name:s.name,cl:"",cat:s.code,price:s.price||0,it:R["set:"+s.code+"|-"]||[],sold:null}));
   const tgt=+(S.settings.target_margin||0.6);
@@ -861,10 +862,11 @@ async function vPrecos(v){
         <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b></td>
         <td>${p.link?`<a class="btn sec sm" href="${esc(p.link)}" target="_blank" rel="noopener" data-lnk>Ver ↗</a>`:`<span class="small muted">—</span>`}</td></tr>`; }).join("")}</table></div>`:`<p class="small muted" style="margin:4px 0 12px">Este produto ainda não tem peças. Liga as peças do fornecedor de que é feito, ou preenche o custo dele diretamente.</p>`}
       ${c.miss.length?`<div class="small" style="color:var(--red);margin:10px 0">Faltam dados: ${c.miss.map(esc).join(" · ")}</div>`:""}
-      <div class="pgrid">${[["Preço de venda",r.price?fmt(r.price):"sem preço",r.price?inUSD(r.price):""],["Receita sem IVA",mt2(c.rev),c.iva?`IVA ${mt2(c.ivaA)}`:"IVA 0%"],["Custo de Comissão",mt2(c.comm),`${pct(c.sp)} do preço`],["Custo de embalagem",c.packT?mt2(c.packT):`<span style="color:var(--red)">em falta</span>`,c.packT?[c.sf?`${fmt(c.sf)} por venda`:"",c.packP?`${mt2(c.packP)} nas peças`:""].filter(Boolean).join(" · "):"define em Câmbio, frete e custos"],["Custo real",c.has?mt2(c.cost):"—",c.has?`peças ${mt2(c.base)} · frete ${mt2(c.fr)}${c.oth?" · outros "+mt2(c.oth):""} · emb. ${mt2(c.packT)}`:""],
+      <div class="pgrid">${[["Preço de venda",r.price?fmt(r.price):"sem preço",r.price?inUSD(r.price):""],["Receita sem IVA",mt2(c.rev),c.iva?`IVA ${mt2(c.ivaA)}`:"IVA 0%"],["Custo de Comissão",mt2(c.comm),`${pct(c.sp)} do preço`],["Custo de embalagem",c.packT?mt2(c.packT):`<span style="color:var(--red)">em falta</span>`,[c.pk?(c.own?"deste produto":"padrão")+" "+fmt(c.pk):"",c.packP?`${mt2(c.packP)} nas peças`:""].filter(Boolean).join(" · ")||"toca em Embalagem"],["Custo real",c.has?mt2(c.cost):"—",c.has?`peças ${mt2(c.base)} · frete ${mt2(c.fr)}${c.oth?" · outros "+mt2(c.oth):""} · emb. ${mt2(c.packT)}`:""],
         ["Lucro por peça",c.has&&r.price?mt2(c.prof):"—",c.has&&r.price?inUSD(c.prof):""],["Margem",c.mg!=null?`<span style="color:${c.mg<tgt?"var(--red)":"var(--grn)"}">${pct(c.mg)}</span>`:"—",`alvo ${Math.round(tgt*100)}%`],["Preço mínimo",c.min!=null?fmt(c.min):"—",`p/ margem ${Math.round(tgt*100)}%`],
         ["Vendas por mês",r.um!=null?nv(Math.round(r.um*10)/10):"—",r.um!=null?`média dos últimos ${days} dias`:"conjunto fora do POS"],["Lucro por mês",r.pm!=null?fmt(Math.round(r.pm)):"—",r.pm!=null?inUSD(r.pm):""]].map(([l,b,s])=>`<div><small>${l}</small><b>${b}</b>${s?`<div class="small muted">${s}</div>`:""}</div>`).join("")}</div>
       <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">${r.set?`<button class="btn sec" data-eset="${esc(r.set.code)}">Editar conjunto</button>`:`<button class="btn sec" data-erc="${esc(r.key)}">${r.it.length?"Editar peças":"Escolher peças"}</button>${r.it.length?"":`<button class="btn" data-own="${esc(r.key)}">Preencher custo deste produto</button>`}`}
+        <button class="btn sec" data-pk="${esc(r.key)}">Embalagem${c.own?": "+fmt(c.pk):""}</button>
         ${admin&&r.p&&c.min!=null&&c.min>r.price?`<button class="btn sec" data-acc="${esc(r.key)}">Subir preço para ${fmt(c.min)}</button>`:""}</div></div>`; };
   const table=(list,isSet)=>list.length?`<div class="card ptab" style="overflow-x:auto"><table class="t"><tr><th>${isSet?"Conjunto":"Produto"}</th><th>Peças</th><th>Preço</th><th>Custo real</th><th>Lucro</th><th>Margem</th><th>Vendas/mês</th><th></th></tr>
     ${list.map(r=>{ const c=r.c, open=S.pOpen===r.key; return `<tr data-op="${esc(r.key)}" class="${open?"on":""}" style="cursor:pointer"><td><b>${esc(r.name)}</b>${r.cl?` <span class="small muted">${r.cl}</span>`:""}<div class="small ${c.ok?"muted":""}" style="${c.ok?"":"color:var(--red)"}">${c.ok?esc(isSet&&r.set?"conjunto":r.cat):"faltam dados"}${isSet&&!r.set?` <span class="tag">produto do POS</span>`:""}</div></td>
@@ -895,9 +897,12 @@ async function vPrecos(v){
     $$("[data-lnk]").forEach(a=>a.onclick=e=>e.stopPropagation());
     $$("[data-pt]").forEach(t=>t.onclick=()=>partModal(P[t.dataset.pt],()=>vPrecos(v)));
     $$("[data-erc]").forEach(b=>b.onclick=()=>recipeModal(find(b.dataset.erc),d.parts,()=>vPrecos(v)));
-    $$("[data-eset]").forEach(b=>b.onclick=()=>setModal((d.sets||[]).find(s=>s.code===b.dataset.eset),R["set:"+b.dataset.eset+"|-"]||[],d.parts,()=>vPrecos(v)));
+    $$("[data-eset]").forEach(b=>b.onclick=()=>setModal((d.sets||[]).find(s=>s.code===b.dataset.eset),R["set:"+b.dataset.eset+"|-"]||[],d.parts,()=>vPrecos(v),PK["set:"+b.dataset.eset+"|-"]));
     $$("[data-own]").forEach(b=>b.onclick=()=>{ const r=find(b.dataset.own); const sku=(r.p.id+(r.cor==="ouro"?"-DOU":r.cor==="prata"?"-PRA":"")).toUpperCase().replace(/[^\w.-]/g,"-").slice(0,40);
       partModal(null,()=>vPrecos(v),{sku:P[sku]?sku+"-2":sku,name:r.p.name+(r.cl?" "+r.cl.toLowerCase():""),cat:r.p.cat||"",link:async k=>api(`/costs/recipe/${encodeURIComponent(r.p.id)}/${encodeURIComponent(r.cor)}`,{method:"PUT",body:{items:[{sku:k,qty:1}]}})}); });
+    $$("[data-pk]").forEach(b=>b.onclick=async()=>{ const r=find(b.dataset.pk);
+      const x=await askBox(`Custo de embalagem de ${r.name}${r.cl?" "+r.cl.toLowerCase():""} (MT). Deixa vazio para usar a embalagem padrão (${fmt(+(S.settings.sale_fixed||0))}).`,r.c.own?r.c.pk:"",{ok:"Guardar",num:true}); if(x==null) return;
+      try{ await api("/costs/pack",{method:"PUT",body:{product_id:r.pid,cor:r.pc,pack:x.trim()===""?null:x.replace(/[^\d,.]/g,"").replace(",",".")}}); toast("Embalagem guardada"); vPrecos(v); }catch(e){toast(e.message);} });
     $$("[data-acc]").forEach(b=>b.onclick=async()=>{ const r=find(b.dataset.acc);
       if(!await confirmBox(`Subir o preço de ${r.p.name} de ${fmt(r.p.price)} para ${fmt(r.c.min)}? (margem ${Math.round(tgt*100)}%)`,{ok:"Subir preço"})) return;
       const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; pp[r.p.id]=r.c.min;
@@ -914,7 +919,7 @@ async function vPrecos(v){
   draw();
 }
 function costCfgModal(after){
-  const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["sale_pct","Custo de Comissão (% do preço de venda)",3],["sale_fixed","Custo de embalagem por venda (MT): caixinha, saco, cartão",0],["target_margin","Margem alvo (%)",60]];
+  const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["sale_pct","Custo de Comissão (% do preço de venda)",3],["sale_fixed","Embalagem padrão (MT): usada nos produtos que não têm a sua",0],["target_margin","Margem alvo (%)",60]];
   const pctK=k=>k==="iva"||k==="target_margin"||k==="sale_pct";
   const m=document.createElement("div"); m.className="mod";
   m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Câmbio, frete e custos</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
@@ -969,11 +974,11 @@ function recipeModal(r,parts,after){
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m); drawM();
 }
-function setModal(st,items0,parts,after){
+function setModal(st,items0,parts,after,pack0){
   const isNew=!st; st=st||{code:"",name:"",price:"",notes:""}; let items=items0.map(i=>({sku:i.sku,qty:i.qty}));
   const PM={}; parts.forEach(p=>{PM[p.sku]=p; p.c=p.c||partCost(p);});
   const m=document.createElement("div"); m.className="mod";
-  const drawM=()=>{ const pr=+String($("#st_pr",m).value).replace(/\./g,"").replace(",",".")||0, c=costCalc(items,PM,pr);
+  const drawM=()=>{ const pr=+String($("#st_pr",m).value).replace(/\./g,"").replace(",",".")||0, pkv=$("#st_pk",m).value.trim(), c=costCalc(items,PM,pr,pkv===""?null:+pkv.replace(",","."));
     $("#st_l",m).innerHTML=items.length?items.map((i,k)=>`<div class="row" style="gap:8px;margin-top:8px"><div style="flex:1"><b>${esc(i.sku)}</b><div class="small muted">${esc(PM[i.sku]?PM[i.sku].name+" · "+mt2(PM[i.sku].c.real):"peça apagada")}</div></div><input class="f" data-q="${k}" inputmode="decimal" value="${String(i.qty).replace(".",",")}" style="width:70px"><button class="qbtn" data-rm="${k}" aria-label="Tirar">${ic("x")}</button></div>`).join(""):`<p class="small muted">Junta 2 ou mais peças.</p>`;
     $("#st_c",m).innerHTML=items.length?`Custo real <b>${mt2(c.cost)}</b>${pr?` · lucro <b>${mt2(c.prof)}</b> · margem <b>${c.mg!=null?pct(c.mg):"—"}</b>`:""}${c.min!=null?` · preço mínimo <b>${fmt(c.min)}</b>`:""}${c.miss.length?`<div style="color:var(--red)">Faltam dados: ${c.miss.map(esc).join(" · ")}</div>`:""}`:"";
     $$("[data-q]",m).forEach(x=>x.onchange=()=>{ items[+x.dataset.q].qty=+x.value.replace(",",".")||1; drawM(); });
@@ -982,17 +987,18 @@ function setModal(st,items0,parts,after){
     ${isNew?`<label class="l">Código</label><input class="f" id="st_code" placeholder="ex: CONJ-CRUZ-DUPLO-DOU" style="text-transform:uppercase">`:""}
     <label class="l">Nome</label><input class="f" id="st_name" value="${esc(st.name)}" placeholder="ex: Conjunto crucifixo duplo dourado">
     <label class="l">Preço de venda (MT)</label><input class="f" id="st_pr" inputmode="numeric" value="${st.price!=null&&st.price!==""?st.price:""}" placeholder="vazio se ainda não decidiste">
+    <label class="l">Embalagem deste conjunto (MT)</label><input class="f" id="st_pk" inputmode="decimal" value="${pack0!=null?String(pack0).replace(".",","):""}" placeholder="vazio = embalagem padrão">
     <label class="l">Peças</label><div id="st_l"></div>
     <select class="f" id="st_add" style="margin-top:8px"><option value="">+ juntar peça…</option>${parts.map(p=>`<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}</select>
     <label class="l">Notas</label><input class="f" id="st_notes" value="${esc(st.notes||"")}">
     <div class="small" id="st_c" style="margin-top:10px"></div>
     <button class="btn" id="st_sv" style="width:100%;margin-top:14px">Guardar</button>${isNew?"":`<button class="btn sec" id="st_del" style="width:100%;margin-top:8px;color:var(--red)">Apagar conjunto</button>`}</div>`;
   $("#st_add",m).onchange=e=>{ const k=e.target.value; if(k&&!items.some(i=>i.sku===k)) items.push({sku:k,qty:1}); e.target.value=""; drawM(); };
-  $("#st_pr",m).oninput=drawM;
+  $("#st_pr",m).oninput=drawM; $("#st_pk",m).oninput=drawM;
   $("#st_sv",m).onclick=async()=>{ const code=isNew?$("#st_code",m).value.trim().toUpperCase().replace(/[^\w.-]/g,"-"):st.code; if(!code){toast("Escreve o código");return;}
     if(items.length<2){toast("Um conjunto tem pelo menos 2 peças");return;}
     const pr=$("#st_pr",m).value.trim().replace(/\./g,"").replace(",",".");
-    try{ await api("/costs/sets/"+encodeURIComponent(code),{method:"PUT",body:{name:$("#st_name",m).value.trim(),price:pr,notes:$("#st_notes",m).value.trim(),items}}); m.remove(); toast("Conjunto guardado"); after(); }catch(e){toast(e.message);} };
+    try{ await api("/costs/sets/"+encodeURIComponent(code),{method:"PUT",body:{name:$("#st_name",m).value.trim(),price:pr,notes:$("#st_notes",m).value.trim(),items}}); const pkv=$("#st_pk",m).value.trim(); await api("/costs/pack",{method:"PUT",body:{product_id:"set:"+code,cor:"-",pack:pkv===""?null:pkv.replace(",",".")}}); m.remove(); toast("Conjunto guardado"); after(); }catch(e){toast(e.message);} };
   const dl=$("#st_del",m); if(dl) dl.onclick=async()=>{ if(!await confirmBox(`Apagar o conjunto ${st.code}? As peças ficam.`,{ok:"Apagar",danger:true})) return; try{ await api("/costs/sets/"+encodeURIComponent(st.code),{method:"DELETE"}); m.remove(); toast("Conjunto apagado"); after(); }catch(e){toast(e.message);} };
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m); drawM();

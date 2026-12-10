@@ -29,6 +29,12 @@ h2{font-weight:700;letter-spacing:.02em}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* diálogos da app */
+.dlg .mbox{max-width:440px}
+.dlg .dq{margin:2px 0 16px;font-size:15.5px;line-height:1.5;white-space:pre-line}
+.dlg textarea.f{font-size:13px;margin-bottom:6px}
+.dlg .da{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+@media(max-width:699px){.dlg .da .btn{flex:1}}
 /* topo / navegação */
 .top{background:var(--ink);color:#fff;display:flex;align-items:center;gap:6px;padding:0 12px;height:var(--top);position:sticky;top:0;z-index:20}
 .top .lg{font-family:Montserrat,Poppins,sans-serif;font-weight:800;letter-spacing:.3em;font-size:13px;margin-right:12px;white-space:nowrap;line-height:1.2}
@@ -415,11 +421,28 @@ function drawCart(){
   $$("[data-p]",c).forEach(b=>b.onclick=()=>{S.cart[+b.dataset.p].qty++; saveCart(); drawCart();});
   $$("[data-r]",c).forEach(b=>b.onclick=()=>{S.cart.splice(+b.dataset.r,1); saveCart(); drawCart();});
   $$("[data-pr]",c).forEach(inp=>inp.onchange=()=>{S.cart[+inp.dataset.pr].unit_price=+inp.value.replace(/\D/g,"")||0; saveCart(); drawCart();});
-  const clr=$("#clr"); if(clr) clr.onclick=()=>{ if(confirmBox("Limpar o carrinho?")){S.cart=[];saveCart();drawCart();} };
-  $$("[data-dc]",c).forEach(b=>b.onclick=()=>{ let v=b.dataset.dc; if(v==="x"){ const x=prompt("Valor do desconto (MT):",S.disc||""); if(x==null) return; v=+x.replace(/\D/g,"")||0; } S.disc=Math.min(+v,cartGross()); saveCart(); drawCart(); });
+  const clr=$("#clr"); if(clr) clr.onclick=async()=>{ if(await confirmBox("Limpar o carrinho?",{ok:"Limpar",danger:true})){S.cart=[];saveCart();drawCart();} };
+  $$("[data-dc]",c).forEach(b=>b.onclick=async()=>{ let v=b.dataset.dc; if(v==="x"){ const x=await askBox("Valor do desconto (MT):",S.disc||"",{ok:"Aplicar",num:true}); if(x==null) return; v=+x.replace(/\D/g,"")||0; } S.disc=Math.min(+v,cartGross()); saveCart(); drawCart(); });
   $("#pay").onclick=checkout;
 }
-function confirmBox(t){ return window.confirm(t); }
+/* Diálogos da app (substituem confirm()/prompt() do browser). Devolvem Promise:
+   confirmBox → true/false · askBox → texto (string, pode ser "") ou null se cancelar. */
+function dlgBox(t,{input=false,def="",ok="Confirmar",cancel="Cancelar",danger=false,num=false,copy=false}={}){
+  return new Promise(res=>{
+    const prev=document.activeElement, m=document.createElement("div"); m.className="mod dlg"; m.setAttribute("role","dialog"); m.setAttribute("aria-modal","true");
+    m.innerHTML=`<div class="mbox"><p class="dq">${esc(t)}</p>${input?(copy?`<textarea class="f" rows="6" readonly>${esc(def)}</textarea>`:`<input class="f" ${num?'inputmode="numeric"':""} autocomplete="off" value="${esc(def)}">`):""}
+      <div class="da">${cancel?`<button class="btn sec" data-no>${cancel}</button>`:""}<button class="btn ${danger?"red":""}" data-yes>${ok}</button></div></div>`;
+    const fld=$("input,textarea",m);
+    const done=v=>{ document.removeEventListener("keydown",key,true); m.remove(); if(prev&&prev.focus) try{prev.focus();}catch(e){} res(v); };
+    const yes=()=>done(input?(copy?def:fld.value):true), no=()=>done(input?null:false);
+    const key=e=>{ if(e.key==="Escape"){e.preventDefault();e.stopPropagation();no();} else if(e.key==="Enter"&&!(fld&&fld.tagName==="TEXTAREA")){e.preventDefault();e.stopPropagation();yes();} };
+    $("[data-yes]",m).onclick=yes; const nb=$("[data-no]",m); if(nb) nb.onclick=no; m.onclick=e=>{ if(e.target===m) no(); };
+    document.addEventListener("keydown",key,true); document.body.appendChild(m);
+    if(fld){ fld.focus(); fld.select(); } else $("[data-yes]",m).focus();
+  });
+}
+const confirmBox=(t,o)=>dlgBox(t,o);
+const askBox=(t,def,o)=>dlgBox(t,{input:true,def:def==null?"":String(def),...o});
 async function checkout(){
   const admin=S.user.role==="admin"||S.user.role==="manager";
   let camps=[]; try{ camps=(await api("/campaigns/active")).rows; }catch(e){}
@@ -510,7 +533,7 @@ async function resvModal(){
     $$("[data-rpay]",m).forEach(b=>b.onclick=()=>payModal(rows.find(r=>r.id===+b.dataset.rpay)));
     $$("[data-rwa]",m).forEach(b=>b.onclick=()=>{ const r=rows.find(x=>x.id===+b.dataset.rwa); const nm=(r.customer||"").split(" ")[0];
       window.open(`https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(`Olá${nm?" "+nm:""}! 😊 A tua reserva na MTA Nation está guardada para ti:\n${r.items}\n\nTotal: ${fmt(r.total)}\nJá pago: ${fmt(r.paid)}\n*Em falta: ${fmt(r.left)}*\n\nQuando quiseres levantar, estamos no Glória Mall, Quiosque Nº8 🖤`)}`,"_blank"); });
-    $$("[data-rcan]",m).forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>x.id===+b.dataset.rcan); const why=prompt(`Cancelar a reserva R${r.id} de ${r.customer}? As peças voltam ao stock.\n\nMotivo (opcional):`,""); if(why==null) return;
+    $$("[data-rcan]",m).forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>x.id===+b.dataset.rcan); const why=await askBox(`Cancelar a reserva R${r.id} de ${r.customer}? As peças voltam ao stock.\n\nMotivo (opcional):`,"",{ok:"Cancelar reserva",cancel:"Voltar",danger:true}); if(why==null) return;
       try{ await api(`/reservations/${r.id}/cancel`,{method:"POST",body:{reason:why}}); toast("Reserva cancelada"); load(); }catch(e){toast(e.message);} });
   };
   const payModal=r=>{
@@ -591,12 +614,12 @@ async function vFecho(v){
     <div class="sec-h"><h3 class="mont">Despesas</h3></div>
     <div class="card"><table class="t">${d.expenses.map(e=>`<tr><td>${esc(e.type)}</td><td class="fmt">${fmt(e.amount)}</td><td class="small muted">${esc(e.notes||"")} · ${esc(e.by_name||"")}</td>${admin?`<td><button class="chip" data-del="${e.id}">Apagar</button></td>`:""}</tr>`).join("")||`<tr><td class="muted">Sem despesas.</td></tr>`}</table>
       ${S.day===S.today||admin?`<div class="row" style="margin-top:10px;flex-wrap:wrap"><select class="f" id="et" style="flex:1;min-width:140px">${EXP_TYPES.map(t=>`<option>${t}</option>`).join("")}</select><input class="f" id="ea" inputmode="numeric" placeholder="Valor MT" style="flex:1;min-width:100px"><input class="f" id="en" placeholder="Nota (opcional)" style="flex:2;min-width:140px"><label class="row small" style="gap:6px"><input type="checkbox" id="ec" checked> Pago com o cash da loja</label><button class="btn" id="eb">Adicionar</button></div>`:""}</div>`;
-  $$("[data-void]").forEach(b=>b.onclick=async()=>{ const r=prompt("Motivo da anulação (o stock volta a entrar):"); if(r==null) return; try{ await api(`/sales/${b.dataset.void}/void`,{method:"POST",body:{reason:r}}); await boot(); toast("Venda anulada"); vFecho(v);}catch(e){toast(e.message);} });
-  $$("[data-hdel]").forEach(b=>b.onclick=async()=>{ if(!confirmBox("Apagar esta venda anulada de vez? Desaparece do fecho e dos relatórios.")) return; try{ await api(`/sales/${b.dataset.hdel}`,{method:"DELETE"}); toast("Venda apagada"); vFecho(v);}catch(e){toast(e.message);} });
-  $$("[data-del]").forEach(b=>b.onclick=async()=>{ if(!confirmBox("Apagar esta despesa?")) return; try{ await api(`/expenses/${b.dataset.del}`,{method:"DELETE"}); vFecho(v);}catch(e){toast(e.message);} });
+  $$("[data-void]").forEach(b=>b.onclick=async()=>{ const r=await askBox("Motivo da anulação (o stock volta a entrar):","",{ok:"Anular venda",cancel:"Voltar",danger:true}); if(r==null) return; try{ await api(`/sales/${b.dataset.void}/void`,{method:"POST",body:{reason:r}}); await boot(); toast("Venda anulada"); vFecho(v);}catch(e){toast(e.message);} });
+  $$("[data-hdel]").forEach(b=>b.onclick=async()=>{ if(!await confirmBox("Apagar esta venda anulada de vez? Desaparece do fecho e dos relatórios.",{ok:"Apagar",danger:true})) return; try{ await api(`/sales/${b.dataset.hdel}`,{method:"DELETE"}); toast("Venda apagada"); vFecho(v);}catch(e){toast(e.message);} });
+  $$("[data-del]").forEach(b=>b.onclick=async()=>{ if(!await confirmBox("Apagar esta despesa?",{ok:"Apagar",danger:true})) return; try{ await api(`/expenses/${b.dataset.del}`,{method:"DELETE"}); vFecho(v);}catch(e){toast(e.message);} });
   const eb=$("#eb"); if(eb) eb.onclick=async()=>{ try{ await api("/expenses",{method:"POST",body:{day:S.day,type:$("#et").value,amount:+$("#ea").value.replace(/\D/g,""),notes:$("#en").value,paid_cash:$("#ec").checked?1:0}}); toast("Despesa registada"); vFecho(v);}catch(e){toast(e.message);} };
   const clgo=$("#clgo"); if(clgo) clgo.onclick=()=>closeModal(S.day,ok,discT,()=>vFecho(v));
-  const clre=$("#clre"); if(clre) clre.onclick=async()=>{ if(!confirmBox("Reabrir este dia? As vendedoras voltam a poder registar despesas. (A diferença contada já ficou registada na Caixa.)")) return; try{ await api("/close/"+S.day,{method:"DELETE"}); toast("Dia reaberto"); vFecho(v);}catch(e){toast(e.message);} };
+  const clre=$("#clre"); if(clre) clre.onclick=async()=>{ if(!await confirmBox("Reabrir este dia? As vendedoras voltam a poder registar despesas. (A diferença contada já ficou registada na Caixa.)")) return; try{ await api("/close/"+S.day,{method:"DELETE"}); toast("Dia reaberto"); vFecho(v);}catch(e){toast(e.message);} };
   $("#sh").onclick=()=>{ const F=S.fecho; const t=`*Fecho MTA Nation — ${dmy(S.day)}*\n\nVendas (produtos): ${fmt(F.prod)} (${ok.length} vendas)\nTransporte: ${fmt(F.del)}\nTotal geral: ${fmt(F.prod+F.del)}\nDescontos dados: ${fmt(discT)}\nDespesas: ${fmt(F.exp)}\nCash recebido hoje: ${fmt(F.cash)}\n${cx?`Cash na loja agora: ${fmt(cx.balance)}\n`:""}\n*Pagamentos*\n${Object.entries(F.byPay).map(([k,val])=>`${k}: ${fmt(val)}`).join("\n")}\n\n*Comissões*\n${Object.entries(F.bySeller).filter(([n,b])=>b.pct).map(([n,b])=>`${n}: ${fmt(b.total*b.pct/100)}`).join("\n")||"—"}`;
     window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank"); };
 }
@@ -622,8 +645,8 @@ async function closeModal(day,ok,discT,after){
   $$("[data-den]",m).forEach(i=>i.oninput=()=>{ cnt[i.dataset.den]=Math.max(0,parseInt(i.value.replace(/\D/g,""))||0); upd(); });
   upd();
   $("#cl_go",m).onclick=async()=>{ const t=tot();
-    if(!t&&!confirmBox("A gaveta está vazia (0 MT)? Fechar mesmo assim?")) return;
-    if(exp!=null&&t!==exp&&!confirmBox(`Há uma diferença de ${fmt(Math.abs(t-exp))} (${t>exp?"sobra":"falta"}). Confirmas a contagem?`)) return;
+    if(!t&&!await confirmBox("A gaveta está vazia (0 MT)? Fechar mesmo assim?")) return;
+    if(exp!=null&&t!==exp&&!await confirmBox(`Há uma diferença de ${fmt(Math.abs(t-exp))} (${t>exp?"sobra":"falta"}). Confirmas a contagem?`)) return;
     try{ const r=await api("/close",{method:"POST",body:{day,breakdown:cnt,notes:$("#cl_n",m).value.trim()}});
       m.remove(); toast("Dia fechado");
       const pays=Object.entries(F.byPay).map(([k,v])=>`  ${k}: ${fmt(v)}`).join("\n")||"  —";
@@ -682,7 +705,7 @@ async function vLog(v){
   S.lf=S.lf||"curso"; S.lq=S.lq||""; S.lb=S.lb||"";
   v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Logística</h2><div class="row" style="flex-wrap:wrap">${S.user.role==="admin"?`<button class="btn sec" id="lrate">Câmbio: ${S.settings.usd_rate||65} MT/USD · ${S.settings.zar_rate||3.5} MT/ZAR</button>`:""}<button class="btn" id="lnew">+ Encomenda</button></div></div><div id="lb"><p class="empty">A carregar…</p></div></div>`;
   $("#lnew").onclick=()=>logModal(null,()=>vLog(v));
-  const lr=$("#lrate"); if(lr) lr.onclick=async()=>{ const u=prompt("Quantos MT vale 1 USD?",S.settings.usd_rate||65); if(u==null) return; const z=prompt("Quantos MT vale 1 ZAR (rand)?",S.settings.zar_rate||3.5); if(z==null) return;
+  const lr=$("#lrate"); if(lr) lr.onclick=async()=>{ const u=await askBox("Quantos MT vale 1 USD?",S.settings.usd_rate||65,{ok:"Seguinte"}); if(u==null) return; const z=await askBox("Quantos MT vale 1 ZAR (rand)?",S.settings.zar_rate||3.5,{ok:"Guardar"}); if(z==null) return;
     const b={usd_rate:+String(u).replace(",",".")||65,zar_rate:+String(z).replace(",",".")||3.5}; try{ await api("/settings",{method:"PUT",body:b}); Object.assign(S.settings,b); toast("Câmbio guardado"); vLog(v);}catch(e){toast(e.message);} };
   let rows; try{ rows=(await api("/logistics")).rows; }catch(e){ $("#lb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
   const year=S.today.slice(0,4), open=rows.filter(r=>r.status!=="Recebido"), yr=rows.filter(r=>(r.order_day||"").startsWith(year));
@@ -741,8 +764,8 @@ function logModal(r,after){
   const body=()=>{ const b={name:$("#l_name",m).value.trim(),status:st,via,brand,order_day:$("#l_order_day",m).value,arrival_day:$("#l_arrival_day",m).value,usd:$("#l_usd",m).value.trim(),zar:$("#l_zar",m).value.trim(),mzn:$("#l_mzn",m).value.replace(/\D/g,""),pickup:$("#l_pickup",m).value.replace(/\D/g,""),supplier:$("#l_supplier",m).value.trim(),supplier_url:(v=>v&&!/^https?:\/\//i.test(v)?"https://"+v:v)($("#l_supplier_url",m).value.trim()),tracking:$("#l_tracking",m).value.trim(),notes:$("#l_notes",m).value.trim(),pay_method:$("#l_pay_method",m).value,pickup_method:$("#l_pickup_method",m).value}; if(file) b.file=file; return b; };
   const save=async b=>{ try{ if(isNew) await api("/logistics",{method:"POST",body:b}); else await api("/logistics/"+r.id,{method:"PUT",body:b}); m.remove(); toast("Encomenda guardada"); after(); }catch(e){toast(e.message);} };
   $("#lsv",m).onclick=()=>save(body());
-  const rc=$("#lrcv",m); if(rc) rc.onclick=()=>{ const b=body(); b.status="Recebido"; if(!b.arrival_day) b.arrival_day=S.today; if(!b.pickup){ const p=prompt("Quanto pagaste de levantamento (MZN)? Deixa vazio se ainda não sabes."); if(p) b.pickup=p.replace(/\D/g,""); } save(b); };
-  const ld=$("#ldel",m); if(ld) ld.onclick=async()=>{ if(!confirmBox("Apagar esta encomenda?")) return; try{ await api("/logistics/"+r.id,{method:"DELETE"}); m.remove(); toast("Encomenda apagada"); after(); }catch(e){toast(e.message);} };
+  const rc=$("#lrcv",m); if(rc) rc.onclick=async()=>{ const b=body(); b.status="Recebido"; if(!b.arrival_day) b.arrival_day=S.today; if(!b.pickup){ const p=await askBox("Quanto pagaste de levantamento (MZN)? Deixa vazio se ainda não sabes.","",{ok:"Guardar",cancel:"",num:true}); if(p) b.pickup=p.replace(/\D/g,""); } save(b); };
+  const ld=$("#ldel",m); if(ld) ld.onclick=async()=>{ if(!await confirmBox("Apagar esta encomenda?",{ok:"Apagar",danger:true})) return; try{ await api("/logistics/"+r.id,{method:"DELETE"}); m.remove(); toast("Encomenda apagada"); after(); }catch(e){toast(e.message);} };
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m);
 }
@@ -789,10 +812,10 @@ function quoteModal(o={}){
     const q={address:$("#qa",m).value.trim()||addr,lat:dest.lat,lng:dest.lng,km:Math.round(res.km*10)/10,fee};
     const msg=`Olá! 😊 A taxa de entrega para ${q.address||"a sua localização"} é de *${fmt(fee)}* (≈ ${kmf(res.km)} da nossa loja no Glória Mall).\n\nMTA Nation · mz.mtanation.com`;
     if(o.onUse) $("#quse",m).onclick=()=>{ o.onUse(q); m.remove(); };
-    else{ $("#qcp",m).onclick=async()=>{ try{await navigator.clipboard.writeText(msg);toast("Mensagem copiada");}catch(e){prompt("Copia a mensagem:",msg);} };
+    else{ $("#qcp",m).onclick=async()=>{ try{await navigator.clipboard.writeText(msg);toast("Mensagem copiada");}catch(e){askBox("Copia a mensagem:",msg,{copy:true,ok:"Fechar",cancel:""});} };
       $("#qwa",m).onclick=()=>window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
       $("#qreg",m).onclick=()=>{ m.remove(); dlvModal(null,o.after||(()=>{}),{...q,fee}); }; }
-    const st=$("#qst",m); if(st) st.onclick=async()=>{ if(!confirmBox("Mudar a posição da loja para o ponto marcado no mapa?")) return; const v=`${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}`; try{ await api("/settings",{method:"PUT",body:{dlv_origin:v}}); S.settings.dlv_origin=v; toast("Posição da loja atualizada"); m.remove(); }catch(e){toast(e.message);} };
+    const st=$("#qst",m); if(st) st.onclick=async()=>{ if(!await confirmBox("Mudar a posição da loja para o ponto marcado no mapa?")) return; const v=`${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}`; try{ await api("/settings",{method:"PUT",body:{dlv_origin:v}}); S.settings.dlv_origin=v; toast("Posição da loja atualizada"); m.remove(); }catch(e){toast(e.message);} };
   };
   const setDest=async(lat,lng,label)=>{ dest={lat,lng}; if(label!=null){addr=label; $("#qa",m).value=label;}
     if(map){ if(mk) mk.setLatLng([lat,lng]); else mk=L.marker([lat,lng],{icon:L.divIcon({className:"",html:'<div style="font-size:30px;line-height:30px">📍</div>',iconSize:[30,30],iconAnchor:[15,29]})}).addTo(map); }
@@ -844,7 +867,7 @@ function dlvModal(r,after,pre){
   const save=async b=>{ try{ if(isNew) await api("/deliveries",{method:"POST",body:b}); else await api("/deliveries/"+r.id,{method:"PUT",body:b}); m.remove(); toast("Guardado"); after(); }catch(e){toast(e.message);} };
   $("#d_sv",m).onclick=()=>save(body());
   const dd=$("#d_done",m); if(dd) dd.onclick=()=>{ const b=body(); b.status="Entregue"; b.day=S.today; save(b); };
-  const dl=$("#d_del",m); if(dl) dl.onclick=async()=>{ if(!confirmBox("Apagar este registo?")) return; try{ await api("/deliveries/"+r.id,{method:"DELETE"}); m.remove(); toast("Apagado"); after(); }catch(e){toast(e.message);} };
+  const dl=$("#d_del",m); if(dl) dl.onclick=async()=>{ if(!await confirmBox("Apagar este registo?",{ok:"Apagar",danger:true})) return; try{ await api("/deliveries/"+r.id,{method:"DELETE"}); m.remove(); toast("Apagado"); after(); }catch(e){toast(e.message);} };
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   document.body.appendChild(m);
 }
@@ -906,7 +929,7 @@ async function vEntregas(v){
     <p class="small muted" style="margin-top:14px">Regra atual: ${fmt(C.base)} até ${C.baseKm} km + ${fmt(C.perKm)} por km a mais${C.round?`, arredondado a ${C.round} MT`:""}. As vendas com local “Delivery” aparecem aqui sozinhas como “Por fazer”.</p>`;
   $$("[data-d]").forEach(t=>t.onclick=e=>{ if(e.target.closest("[data-ok]")) return; dlvModal(rows.find(r=>r.id===+t.dataset.d),re); });
   $$("[data-ok]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const r=rows.find(x=>x.id===+b.dataset.ok);
-    if(!(r.km>0)&&!(r.km_total>0)&&!confirmBox("Esta entrega não tem km. Marcar como feita mesmo assim? (Podes abrir e usar 📍 Mapa para calcular.)")) return;
+    if(!(r.km>0)&&!(r.km_total>0)&&!await confirmBox("Esta entrega não tem km. Marcar como feita mesmo assim? (Podes abrir e usar 📍 Mapa para calcular.)")) return;
     try{ await api("/deliveries/"+r.id,{method:"PUT",body:{status:"Entregue",day:S.today}}); toast("Marcada como feita"); re(); }catch(err){toast(err.message);} });
 }
 
@@ -976,7 +999,7 @@ function gastoModal(g,after){
   $("#gsv",m).onclick=async e=>{ const body={description:$("#g_description",m).value.trim(),amount:+$("#g_amount",m).value.replace(/\D/g,""),day:$("#g_day",m).value,category:cat,method:$("#g_method",m).value,paid_by:$("#g_paid_by",m).value.trim(),notes:$("#g_notes",m).value.trim(),recurring:$("#g_rec",m).checked?1:0,status:gst};
     if(receipt) body.receipt=receipt; e.target.disabled=true;
     try{ if(isNew) await api("/giving",{method:"POST",body}); else await api("/giving/"+g.id,{method:"PUT",body}); m.remove(); toast("Gasto guardado"); after(); }catch(err){ toast(err.message); e.target.disabled=false; } };
-  const gd=$("#gdel",m); if(gd) gd.onclick=async()=>{ if(!confirmBox("Apagar este gasto?")) return; try{ await api("/giving/"+g.id,{method:"DELETE"}); m.remove(); toast("Gasto apagado"); after(); }catch(e){toast(e.message);} };
+  const gd=$("#gdel",m); if(gd) gd.onclick=async()=>{ if(!await confirmBox("Apagar este gasto?",{ok:"Apagar",danger:true})) return; try{ await api("/giving/"+g.id,{method:"DELETE"}); m.remove(); toast("Gasto apagado"); after(); }catch(e){toast(e.message);} };
   document.body.appendChild(m);
 }
 
@@ -1044,7 +1067,7 @@ async function custModal(id,after){
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   $("#csv",m).onclick=async()=>{ const body={}; F.forEach(([k])=>body[k]=$("#c_"+k,m).value.trim()); const pc=phoneCheck(body.phone); if(!pc.ok||pc.empty){ toast(pc.empty?"Escreve o telefone":pc.msg); return; }
     try{ if(id) await api("/customers/"+id,{method:"PUT",body}); else await api("/customers",{method:"POST",body}); m.remove(); toast("Cliente guardado"); after&&after(); }catch(e){toast(e.message);} };
-  const cd=$("#cdel",m); if(cd) cd.onclick=async()=>{ if(!confirmBox(`Apagar ${c.name||"este cliente"}?${c.n?` As ${c.n} compras ficam no histórico de vendas, mas sem ligação ao cliente.`:""}`)) return; try{ await api("/customers/"+id,{method:"DELETE"}); m.remove(); toast("Cliente apagado"); after&&after(); }catch(e){toast(e.message);} };
+  const cd=$("#cdel",m); if(cd) cd.onclick=async()=>{ if(!await confirmBox(`Apagar ${c.name||"este cliente"}?${c.n?` As ${c.n} compras ficam no histórico de vendas, mas sem ligação ao cliente.`:""}`)) return; try{ await api("/customers/"+id,{method:"DELETE"}); m.remove(); toast("Cliente apagado"); after&&after(); }catch(e){toast(e.message);} };
   document.body.appendChild(m);
 }
 
@@ -1106,7 +1129,7 @@ async function vRevs(v){
     sel.value=""; });
   $$("[data-ap]",v).forEach(b=>b.onclick=async()=>{ const id=+b.dataset.ap, r=rows.find(x=>x.id===id);
     const products=$$(`[data-rp="${id}"]`,v).filter(c=>c.classList.contains("on")).map(c=>c.dataset.pid);
-    if(!products.length&&!confirmBox("Nenhuma peça escolhida. Publicar só como avaliação geral (aparece na página inicial)?")) return;
+    if(!products.length&&!await confirmBox("Nenhuma peça escolhida. Publicar só como avaliação geral (aparece na página inicial)?")) return;
     try{ const x=await api(`/reviews/${id}/approve`,{method:"POST",body:{products}}); toast(products.length>1?`Aprovada e juntada a ${products.length} peças`:"Aprovada: já aparece no site"); vRevs(v); }catch(e){toast(e.message);} });
   $$("[data-rj]",v).forEach(b=>b.onclick=()=>upd(b.dataset.rj,{status:"rejected"},"Rejeitada"));
   $$("[data-ft]",v).forEach(b=>b.onclick=()=>upd(b.dataset.ft,{featured:+b.dataset.v},"Atualizado"));
@@ -1129,7 +1152,7 @@ async function reqModal(){
       const nm=(r.customer||"").trim().split(" ")[0];
       const msg=`Olá${nm?" "+nm:""}! 😊 Obrigado por escolheres a MTA Nation.\n\nPodes deixar a tua opinião sobre a tua compra? Demora só 1 minuto e é tudo num só formulário:\n${link}\n\nSe quiseres, junta uma foto com a peça 📸🖤`;
       if(r.phone) window.open(`https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(msg)}`,"_blank");
-      else { try{ await navigator.clipboard.writeText(msg); toast("Mensagem copiada"); }catch(e){ prompt("Copia:",msg); } } });
+      else { try{ await navigator.clipboard.writeText(msg); toast("Mensagem copiada"); }catch(e){ askBox("Copia a mensagem:",msg,{copy:true,ok:"Fechar",cancel:""}); } } });
   };
   $("#rq_q",m).oninput=draw; draw();
 }
@@ -1154,7 +1177,7 @@ function revModal(r,after){
   $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
   $("#rsv",m).onclick=async()=>{ const body={product_id:$("#r_p",m).value,rating,text:$("#r_t",m).value.trim(),name:$("#r_n",m).value.trim(),city:$("#r_c",m).value.trim()}; if(photo!==undefined) body.photo=photo; if(isNew){ body.day=$("#r_d",m).value; body.source="WhatsApp"; }
     try{ if(isNew) await api("/reviews",{method:"POST",body}); else await api("/reviews/"+r.id,{method:"PUT",body}); m.remove(); toast(isNew?"Publicada no site":"Guardado"); after(); }catch(e){toast(e.message);} };
-  const rd=$("#rdel",m); if(rd) rd.onclick=async()=>{ if(!confirmBox("Apagar esta avaliação?")) return; try{ await api("/reviews/"+r.id,{method:"DELETE"}); m.remove(); after(); }catch(e){toast(e.message);} };
+  const rd=$("#rdel",m); if(rd) rd.onclick=async()=>{ if(!await confirmBox("Apagar esta avaliação?",{ok:"Apagar",danger:true})) return; try{ await api("/reviews/"+r.id,{method:"DELETE"}); m.remove(); after(); }catch(e){toast(e.message);} };
   document.body.appendChild(m);
 }
 async function vMsgs(v){
@@ -1270,7 +1293,7 @@ function pontoDetail(r,after){
       <button class="btn" id="ss" style="width:100%;margin-top:14px">Guardar</button>${sh?`<button class="btn sec" id="sx" style="width:100%;margin-top:8px;color:var(--red)">Apagar registo</button>`:""}</div>`;
     $("[data-x]",m).onclick=()=>m.remove(); m.onclick=e=>{if(e.target===m)m.remove();};
     $("#ss",m).onclick=async()=>{ const body={user_id:r.id,day:$("#sd",m).value,in:$("#si",m).value,out:$("#so",m).value,note:$("#sn",m).value}; try{ if(sh) await api("/shifts/"+sh.id,{method:"PUT",body}); else await api("/shifts",{method:"POST",body}); m.remove(); toast("Ponto guardado"); after(); }catch(e){toast(e.message);} };
-    const sx=$("#sx",m); if(sx) sx.onclick=async()=>{ if(!confirmBox("Apagar este registo?")) return; try{ await api("/shifts/"+sh.id,{method:"DELETE"}); m.remove(); after(); }catch(e){toast(e.message);} };
+    const sx=$("#sx",m); if(sx) sx.onclick=async()=>{ if(!await confirmBox("Apagar este registo?",{ok:"Apagar",danger:true})) return; try{ await api("/shifts/"+sh.id,{method:"DELETE"}); m.remove(); after(); }catch(e){toast(e.message);} };
     document.body.appendChild(m); };
   $$("[data-es]",el).forEach(b=>b.onclick=()=>edit(all.find(z=>z.id===+b.dataset.es),b.dataset.day));
   $$("[data-new]",el).forEach(b=>b.onclick=()=>edit(null,b.dataset.new));
@@ -1301,8 +1324,8 @@ function vStock(v){
   if(admin){
     $("#sv").onclick=async()=>{ const rows=Object.entries(chg).map(([k,q])=>{const [product_id,cor,size]=k.split("|");return {product_id,cor,size,qty:q};});
       try{ await api("/stock",{method:"PUT",body:{rows,reason:"ajuste manual"}}); rows.forEach(r=>S.stock[`${r.product_id}|${r.cor}|${r.size}`]=r.qty===""?null:+r.qty); Object.keys(chg).forEach(k=>delete chg[k]); toast(`${rows.length} linhas guardadas`); $("#sv").disabled=true; $("#sv").textContent="Guardar alterações"; draw(); }catch(e){toast(e.message);} };
-    $("#imp").onclick=async()=>{ const url=prompt("Link CSV publicado da Google Sheet:", S.settings.sheet_csv||"https://docs.google.com/spreadsheets/d/e/2PACX-1vQaeK8QR0Hl9GQqk4Vd10bf8aZYNkBZ90YGSDx2cYAnVocdkwpX-2nOUqkZRA7weuCrnT7449mTXZwP/pub?gid=0&single=true&output=csv"); if(!url) return;
-      if(!confirmBox("Isto substitui o stock do sistema pelos números da Google Sheet. Continuar?")) return;
+    $("#imp").onclick=async()=>{ const url=await askBox("Link CSV publicado da Google Sheet:", S.settings.sheet_csv||"https://docs.google.com/spreadsheets/d/e/2PACX-1vQaeK8QR0Hl9GQqk4Vd10bf8aZYNkBZ90YGSDx2cYAnVocdkwpX-2nOUqkZRA7weuCrnT7449mTXZwP/pub?gid=0&single=true&output=csv"); if(!url) return;
+      if(!await confirmBox("Isto substitui o stock do sistema pelos números da Google Sheet. Continuar?")) return;
       try{ const r=await api("/stock/import",{method:"POST",body:{url}}); await boot(); toast(`Importadas ${r.n} linhas (${r.withQty} com quantidade)`); vStock(v);}catch(e){toast(e.message);} };
   }
   draw();
@@ -1495,10 +1518,10 @@ async function vRel(v){
   $("#rf").onchange=()=>{S.rp=null;$$("[data-rp]",v).forEach(x=>x.classList.remove("on"));load();}; $("#rt").onchange=$("#rf").onchange;
   $$("[data-rsub]",v).forEach(b=>b.onclick=()=>{S.rsub=b.dataset.rsub;vRel(v);});
   v.addEventListener("click",e=>{ const b=e.target.closest("[data-gofe]"); if(!b) return; S.day=b.dataset.gofe; S.tab="fecho"; render(); });
-  const hi25=$("#himp25"); if(hi25) hi25.onclick=async()=>{ if(!confirmBox("Importar as vendas de 2025? Só se faz uma vez.")) return;
+  const hi25=$("#himp25"); if(hi25) hi25.onclick=async()=>{ if(!await confirmBox("Importar as vendas de 2025? Só se faz uma vez.")) return;
     hi25.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{set:"2025"}}); hi25.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);
       S.settings.hist25_done="1"; toast("2025 importado"); vRel(v); }catch(e){ toast(e.message); hi25.disabled=false; hi25.textContent="Continuar importação"; } };
-  const hi=$("#himp"); if(hi) hi.onclick=async()=>{ if(!confirmBox("Importar as 780 vendas de janeiro a novembro? Só se faz uma vez.")) return;
+  const hi=$("#himp"); if(hi) hi.onclick=async()=>{ if(!await confirmBox("Importar as 780 vendas de janeiro a novembro? Só se faz uma vez.")) return;
     hi.disabled=true; try{ let r; do{ r=await api("/import/history",{method:"POST",body:{}}); hi.textContent=`A importar… ${r.next}/${r.total}`; }while(!r.done);
       S.settings.hist_done="1"; await boot(); toast("Histórico importado"); vRel(v); }catch(e){ toast(e.message); hi.disabled=false; hi.textContent="Continuar importação"; } };
   $$("[data-rp]",v).forEach(b=>b.onclick=()=>{ const t=S.today, k=b.dataset.rp; let f=t, e=t;
@@ -1529,9 +1552,9 @@ function vEquipa(v){
       <p class="small muted" style="margin-top:10px">Faz isto <b>só no tablet que fica na loja</b>. As funcionárias marcam entrada e saída nele com o PIN (botão “🕘 Ponto”). Noutros telemóveis não é possível.</p>
       ${ds.length?`<p class="small muted">Dispositivos autorizados: ${ds.map(x=>`${esc(x.name)} (${new Date(x.created).toLocaleDateString("pt-PT")}) <button class="chip" data-dv="${x.short}">Revogar</button>`).join(" ")}</p>`:""}
       <label class="l">Tolerância de atraso (minutos)</label><div class="row"><input class="f" id="tol" inputmode="numeric" value="${S.settings.late_tolerance??10}" style="max-width:120px"><button class="btn sec" id="tolsv">Guardar</button></div></div>`;
-    const on=$("#dvon"); if(on) on.onclick=async()=>{ const name=prompt("Nome deste dispositivo:","Tablet da loja"); if(name==null) return; try{ const r=await api("/devices",{method:"POST",body:{name}}); LS.set("posDevice",r.token); toast("Tablet autorizado"); drawDev(); }catch(e){toast(e.message);} };
-    const off=$("#dvoff"); if(off) off.onclick=async()=>{ if(!confirmBox("Retirar a autorização deste dispositivo?")) return; try{ await api("/devices/"+mine.slice(0,6),{method:"DELETE"}); }catch(e){} LS.set("posDevice",null); drawDev(); };
-    $$("[data-dv]",devBox).forEach(b=>b.onclick=async()=>{ if(!confirmBox("Revogar este dispositivo?")) return; await api("/devices/"+b.dataset.dv,{method:"DELETE"}); if(mine&&mine.startsWith(b.dataset.dv)) LS.set("posDevice",null); drawDev(); });
+    const on=$("#dvon"); if(on) on.onclick=async()=>{ const name=await askBox("Nome deste dispositivo:","Tablet da loja",{ok:"Autorizar"}); if(name==null) return; try{ const r=await api("/devices",{method:"POST",body:{name}}); LS.set("posDevice",r.token); toast("Tablet autorizado"); drawDev(); }catch(e){toast(e.message);} };
+    const off=$("#dvoff"); if(off) off.onclick=async()=>{ if(!await confirmBox("Retirar a autorização deste dispositivo?",{ok:"Retirar",danger:true})) return; try{ await api("/devices/"+mine.slice(0,6),{method:"DELETE"}); }catch(e){} LS.set("posDevice",null); drawDev(); };
+    $$("[data-dv]",devBox).forEach(b=>b.onclick=async()=>{ if(!await confirmBox("Revogar este dispositivo?",{ok:"Revogar",danger:true})) return; await api("/devices/"+b.dataset.dv,{method:"DELETE"}); if(mine&&mine.startsWith(b.dataset.dv)) LS.set("posDevice",null); drawDev(); });
     $("#tolsv").onclick=async()=>{ try{ await api("/settings",{method:"PUT",body:{late_tolerance:+$("#tol").value.replace(/\D/g,"")||0}}); S.settings.late_tolerance=$("#tol").value; toast("Tolerância guardada"); }catch(e){toast(e.message);} };
   };
   if(S.user.role==="admin") drawDev();

@@ -749,8 +749,9 @@ async function vLog(v){
   };
   $("#lb").innerHTML=`<div class="kpis" style="margin-top:12px">
       <div class="kpi" style="border-color:var(--ink)"><small>Em curso</small><b>${open.length} encomendas</b><div class="small muted">${fmt(open.reduce((a,r)=>a+(r.mzn||0),0))} · ${usd(open.reduce((a,r)=>a+(r.usd||0),0))}</div></div>
-      <div class="kpi"><small>Investido em ${year}</small><b>${fmt(invY)}</b><div class="small muted">${usd(usdY)}</div></div>
+      <div class="kpi"><small>Encomendas em ${year}</small><b>${fmt(invY-pkY)}</b><div class="small muted">${usd(usdY)}</div></div>
       <div class="kpi"><small>Levantamentos em ${year}</small><b>${fmt(pkY)}</b><div class="small muted">${pkPct.toFixed(0)}% do valor · ${pkN} ${pkN===1?"envio":"envios"}</div><div class="small muted">✈️ ${fmt(pkVia("Aérea")).replace(" MT","")} · 🚢 ${fmt(pkVia("Marítima"))}</div></div>
+      <div class="kpi"><small>Total investido em ${year}</small><b>${fmt(invY)}</b><div class="small muted">encomendas + levantamentos</div></div>
       <div class="kpi"><small>Tempo de entrega</small><b>✈️ ${air??"—"}d · 🚢 ${sea??"—"}d</b><div class="small muted">média até receber</div></div></div>
     <div class="srch"><input id="lq" placeholder="Pesquisar encomenda, fornecedor, tracking…" value="${esc(S.lq)}">
       <div class="cats">${[["curso","Em curso"],["recebidas","Recebidas"],["todas","Todas"]].map(([k,l])=>`<button class="chip ${S.lf===k?"on":""}" data-lf="${k}">${l}</button>`).join("")}<span style="width:10px"></span>${["",...LBRAND].map(b=>`<button class="chip ${S.lb===b?"on":""}" data-lb="${b}">${b||"Todas as marcas"}</button>`).join("")}</div></div>

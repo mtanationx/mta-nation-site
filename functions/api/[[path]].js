@@ -25,6 +25,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS receipts(giving_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS logistics(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, order_day TEXT, arrival_day TEXT, status TEXT, via TEXT, usd REAL, mzn INTEGER, pickup INTEGER, supplier TEXT, brand TEXT, tracking TEXT, notes TEXT, has_file INTEGER NOT NULL DEFAULT 0, user_id INTEGER, ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS logistics_files(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS logistics_invoices(log_id INTEGER PRIMARY KEY, data TEXT NOT NULL, name TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, created INTEGER, user_id INTEGER)`,
   `CREATE TABLE IF NOT EXISTS schedules(user_id INTEGER NOT NULL, dow INTEGER NOT NULL, start TEXT, end TEXT, PRIMARY KEY(user_id,dow))`,
   `CREATE TABLE IF NOT EXISTS shifts(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, day TEXT NOT NULL, in_ts INTEGER, out_ts INTEGER, edited_by INTEGER, note TEXT)`,
@@ -39,7 +40,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS cash_moves(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT, type TEXT NOT NULL, amount INTEGER NOT NULL, counted INTEGER, expected INTEGER, user_id INTEGER, notes TEXT)`,
 ];
 let ready = false;
-const ALTERS = [`ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`];
+const ALTERS = [`ALTER TABLE logistics ADD COLUMN has_invoice INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE expenses ADD COLUMN paid_cash INTEGER NOT NULL DEFAULT 1`, `ALTER TABLE sales ADD COLUMN customer_id INTEGER`, `ALTER TABLE sales ADD COLUMN campaign_id INTEGER`, `ALTER TABLE sales ADD COLUMN source TEXT`, `ALTER TABLE logistics ADD COLUMN pay_method TEXT`, `ALTER TABLE logistics ADD COLUMN pickup_method TEXT`, `ALTER TABLE giving ADD COLUMN status TEXT NOT NULL DEFAULT 'Pago'`, `ALTER TABLE users ADD COLUMN ot_rate INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN discount INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN review_token TEXT`, `ALTER TABLE reviews ADD COLUMN has_photo INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE reviews ADD COLUMN products TEXT`, `ALTER TABLE reviews ADD COLUMN photo_of INTEGER`, `ALTER TABLE sales ADD COLUMN imported INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE sales ADD COLUMN receipt INTEGER`, `ALTER TABLE logistics ADD COLUMN zar REAL`, `ALTER TABLE logistics ADD COLUMN supplier_url TEXT`, `ALTER TABLE sales ADD COLUMN reservation_id INTEGER`];
 // Arranque a frio: 1 leitura do catálogo em vez de ~21 consultas seguidas ao D1.
 // Só cria tabelas/índices/colunas que faltam; numa base já migrada não escreve nada.
 async function init(db) {
@@ -935,7 +936,7 @@ export async function onRequest(ctx) {
     await ensureLogSeed();
     const mig = (await db.prepare(`SELECT id,supplier FROM logistics WHERE supplier LIKE 'http%' AND (supplier_url IS NULL OR supplier_url='')`).all()).results;
     for (const r of mig) { let nm = ""; try { const h = new URL(r.supplier).hostname.replace(/^www\./, "").split("."); nm = h.length > 2 ? h[0] + " · " + h[1] : h[0]; } catch (e) {} await db.prepare(`UPDATE logistics SET supplier=?, supplier_url=? WHERE id=?`).bind(nm, r.supplier, r.id).run(); }
-    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,supplier_url,brand,tracking,notes,has_file,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
+    const rows = (await db.prepare(`SELECT id,name,order_day,arrival_day,status,via,usd,zar,mzn,pickup,supplier,supplier_url,brand,tracking,notes,has_file,has_invoice,pay_method,pickup_method FROM logistics ORDER BY order_day DESC, id DESC`).all()).results;
     return json({ rows });
   }
   const LF = ["name", "order_day", "arrival_day", "status", "via", "supplier", "supplier_url", "brand", "tracking", "notes", "pay_method", "pickup_method"];
@@ -946,10 +947,16 @@ export async function onRequest(ctx) {
     await db.prepare(`INSERT INTO logistics_files(log_id,data) VALUES(?,?) ON CONFLICT(log_id) DO UPDATE SET data=excluded.data`).bind(id, data).run();
     await db.prepare(`UPDATE logistics SET has_file=1 WHERE id=?`).bind(id).run();
   }
+  // Fatura do fornecedor (PDF ou imagem, com os preços originais) — guardada à parte da foto
+  async function saveLogInvoice(id, data, name) {
+    if (!data) return;
+    if (!/^data:(application\/pdf|image\/(jpeg|png|webp));base64,/.test(data) || data.length > 1900000) throw new Error("Fatura inválida ou demasiado grande (máx. ~1,4 MB)");
+    await db.batch([db.prepare(`INSERT INTO logistics_invoices(log_id,data,name) VALUES(?,?,?) ON CONFLICT(log_id) DO UPDATE SET data=excluded.data, name=excluded.name`).bind(id, data, String(name || "").slice(0, 120)), db.prepare(`UPDATE logistics SET has_invoice=1 WHERE id=?`).bind(id)]);
+  }
   if (path === "/logistics" && m === "POST") {
     if (!String(body.name || "").trim()) return err("Escreve o nome da encomenda");
     const r = await db.prepare(`INSERT INTO logistics(${LF.join(",")},usd,zar,mzn,pickup,user_id,ts) VALUES(${LF.map(() => "?").join(",")},?,?,?,?,?,?)`).bind(...LF.map(k => String(body[k] || "").slice(0, 300)), numOrNull(body.usd), numOrNull(body.zar), body.mzn === "" || body.mzn == null ? null : Math.round(+body.mzn), body.pickup === "" || body.pickup == null ? null : Math.round(+body.pickup), user.id, Date.now()).run();
-    try { await saveLogFile(r.meta.last_row_id, body.file); } catch (e) { return err(e.message); }
+    try { await saveLogFile(r.meta.last_row_id, body.file); await saveLogInvoice(r.meta.last_row_id, body.invoice, body.invoice_name); } catch (e) { return err(e.message); }
     return json({ ok: true, id: r.meta.last_row_id });
   }
   const lM = path.match(/^\/logistics\/(\d+)$/);
@@ -960,11 +967,11 @@ export async function onRequest(ctx) {
     if (body.zar !== undefined) { sets.push("zar=?"); b.push(numOrNull(body.zar)); }
     ["mzn", "pickup"].forEach(k => { if (body[k] !== undefined) { sets.push(`${k}=?`); b.push(body[k] === "" || body[k] == null ? null : Math.round(+body[k])); } });
     if (sets.length) await db.prepare(`UPDATE logistics SET ${sets.join(",")} WHERE id=?`).bind(...b, +lM[1]).run();
-    try { await saveLogFile(+lM[1], body.file); } catch (e) { return err(e.message); }
+    try { await saveLogFile(+lM[1], body.file); await saveLogInvoice(+lM[1], body.invoice, body.invoice_name); } catch (e) { return err(e.message); }
     return json({ ok: true });
   }
   if (lM && m === "DELETE") {
-    await db.batch([db.prepare(`DELETE FROM logistics_files WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics WHERE id=?`).bind(+lM[1])]);
+    await db.batch([db.prepare(`DELETE FROM logistics_files WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics_invoices WHERE log_id=?`).bind(+lM[1]), db.prepare(`DELETE FROM logistics WHERE id=?`).bind(+lM[1])]);
     return json({ ok: true });
   }
   const lfM = path.match(/^\/logistics\/(\d+)\/file$/);
@@ -972,6 +979,12 @@ export async function onRequest(ctx) {
     const r = await db.prepare(`SELECT data FROM logistics_files WHERE log_id=?`).bind(+lfM[1]).first();
     if (!r) return err("Sem anexo", 404);
     return json({ data: r.data });
+  }
+  const liM = path.match(/^\/logistics\/(\d+)\/invoice$/);
+  if (liM && m === "GET") {
+    const r = await db.prepare(`SELECT data, name FROM logistics_invoices WHERE log_id=?`).bind(+liM[1]).first();
+    if (!r) return err("Sem fatura", 404);
+    return json({ data: r.data, name: r.name });
   }
 
   // Dispositivo da loja

@@ -832,12 +832,14 @@ const SALEP=()=>S.settings.sale_pct!=null&&S.settings.sale_pct!==""?+S.settings.
 // custo, lucro, margem e preço mínimo de um produto ou conjunto (lista de peças × quantidade)
 function costCalc(items,P,price){
   const iva=+(S.settings.iva||0), target=+(S.settings.target_margin||0.6), sp=SALEP(), sf=+(S.settings.sale_fixed||0);
-  let base=0,fr=0,ext=0; const miss=[];
-  items.forEach(i=>{ const p=P[i.sku]; if(!p){ miss.push(i.sku+": peça apagada"); return; } base+=i.qty*p.c.base; fr+=i.qty*p.c.fr; ext+=i.qty*p.c.extra;
+  let base=0,fr=0,ext=0,packP=0,oth=0; const miss=[];
+  items.forEach(i=>{ const p=P[i.sku]; if(!p){ miss.push(i.sku+": peça apagada"); return; } base+=i.qty*p.c.base; fr+=i.qty*p.c.fr; ext+=i.qty*p.c.extra; packP+=i.qty*(+p.pack||0); oth+=i.qty*(+p.other||0);
     const m=[]; if(p.unit==null) m.push("custo"); if(p.weight==null) m.push("peso"); if(m.length) miss.push(p.sku+": sem "+m.join(" e ")); });
   if(!items.length) miss.push("sem peças ligadas");
-  const cost=base+fr+ext, pr=+price||0, rev=pr/(1+iva), saleC=pr?pr*sp+sf:0, prof=rev-cost-saleC, den=(1-target)/(1+iva)-sp;
-  return {base,fr,ext,cost,pr,rev,ivaA:pr-rev,saleC,prof,mg:items.length&&rev?prof/rev:null,min:items.length&&den>0?Math.ceil((cost+sf)/den/50)*50:null,miss,ok:!miss.length,has:items.length>0,target,sp,sf,iva};
+  const packT=packP+sf; if(items.length&&!packT) miss.push("sem custo de embalagem");
+  // custo real = peças + frete + outros + embalagem (por peça e por venda); a comissão é à parte, em % do preço
+  const cost=base+fr+oth+packT, pr=+price||0, rev=pr/(1+iva), comm=pr*sp, prof=rev-cost-comm, den=(1-target)/(1+iva)-sp;
+  return {base,fr,oth,packP,packT,cost,pr,rev,ivaA:pr-rev,comm,prof,mg:items.length&&rev?prof/rev:null,min:items.length&&den>0?Math.ceil(cost/den/50)*50:null,miss,ok:!miss.length,has:items.length>0,target,sp,sf,iva};
 }
 async function vPrecos(v){
   const admin=S.user.role==="admin";
@@ -859,7 +861,7 @@ async function vPrecos(v){
         <td class="fmt">${mt2(p.c.fr)}</td><td class="fmt">${p.c.extra?mt2(p.c.extra):"—"}</td><td class="fmt"><b>${mt2(p.c.real)}</b></td>
         <td>${p.link?`<a class="btn sec sm" href="${esc(p.link)}" target="_blank" rel="noopener" data-lnk>Ver ↗</a>`:`<span class="small muted">—</span>`}</td></tr>`; }).join("")}</table></div>`:`<p class="small muted" style="margin:4px 0 12px">Este produto ainda não tem peças. Liga as peças do fornecedor de que é feito, ou preenche o custo dele diretamente.</p>`}
       ${c.miss.length?`<div class="small" style="color:var(--red);margin:10px 0">Faltam dados: ${c.miss.map(esc).join(" · ")}</div>`:""}
-      <div class="pgrid">${[["Preço de venda",r.price?fmt(r.price):"sem preço",r.price?inUSD(r.price):""],["Receita sem IVA",mt2(c.rev),c.iva?`IVA ${mt2(c.ivaA)}`:"IVA 0%"],["Custos de venda",mt2(c.saleC),`${pct(c.sp)} do preço${c.sf?" + "+fmt(c.sf):""}`],["Custo real",c.has?mt2(c.cost):"—",c.has?`peças ${mt2(c.base)} · frete ${mt2(c.fr)}${c.ext?" · emb. "+mt2(c.ext):""}`:""],
+      <div class="pgrid">${[["Preço de venda",r.price?fmt(r.price):"sem preço",r.price?inUSD(r.price):""],["Receita sem IVA",mt2(c.rev),c.iva?`IVA ${mt2(c.ivaA)}`:"IVA 0%"],["Custo de Comissão",mt2(c.comm),`${pct(c.sp)} do preço`],["Custo de embalagem",c.packT?mt2(c.packT):`<span style="color:var(--red)">em falta</span>`,c.packT?[c.sf?`${fmt(c.sf)} por venda`:"",c.packP?`${mt2(c.packP)} nas peças`:""].filter(Boolean).join(" · "):"define em Câmbio, frete e custos"],["Custo real",c.has?mt2(c.cost):"—",c.has?`peças ${mt2(c.base)} · frete ${mt2(c.fr)}${c.oth?" · outros "+mt2(c.oth):""} · emb. ${mt2(c.packT)}`:""],
         ["Lucro por peça",c.has&&r.price?mt2(c.prof):"—",c.has&&r.price?inUSD(c.prof):""],["Margem",c.mg!=null?`<span style="color:${c.mg<tgt?"var(--red)":"var(--grn)"}">${pct(c.mg)}</span>`:"—",`alvo ${Math.round(tgt*100)}%`],["Preço mínimo",c.min!=null?fmt(c.min):"—",`p/ margem ${Math.round(tgt*100)}%`],
         ["Vendas por mês",r.um!=null?nv(Math.round(r.um*10)/10):"—",r.um!=null?`média dos últimos ${days} dias`:"conjunto fora do POS"],["Lucro por mês",r.pm!=null?fmt(Math.round(r.pm)):"—",r.pm!=null?inUSD(r.pm):""]].map(([l,b,s])=>`<div><small>${l}</small><b>${b}</b>${s?`<div class="small muted">${s}</div>`:""}</div>`).join("")}</div>
       <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:12px">${r.set?`<button class="btn sec" data-eset="${esc(r.set.code)}">Editar conjunto</button>`:`<button class="btn sec" data-erc="${esc(r.key)}">${r.it.length?"Editar peças":"Escolher peças"}</button>${r.it.length?"":`<button class="btn" data-own="${esc(r.key)}">Preencher custo deste produto</button>`}`}
@@ -875,7 +877,7 @@ async function vPrecos(v){
     const comp=rows.filter(r=>r.c.ok), low=rows.filter(r=>r.c.has&&r.c.mg!=null&&r.c.mg<tgt), withM=rows.filter(r=>r.c.has&&r.c.mg!=null), pm=rows.reduce((a,r)=>a+(r.pm||0),0);
     $$("[data-pv]").forEach(x=>x.classList.toggle("on",x.dataset.pv===S.pv)); $("#pfil").style.display=S.pv==="pecas"?"none":"";
     $("#pk").innerHTML=`<div class="kpi" style="border-color:var(--ink)"><small>Produtos completos</small><b>${comp.length} de ${rows.length}</b><div class="small muted">${rows.length-comp.length} com dados em falta</div></div>
-      <div class="kpi"><small>Margem média</small><b>${withM.length?pct(withM.reduce((a,r)=>a+r.c.mg,0)/withM.length):"—"}</b><div class="small muted">já com ${pct(SALEP())} de custos de venda</div></div>
+      <div class="kpi"><small>Margem média</small><b>${withM.length?pct(withM.reduce((a,r)=>a+r.c.mg,0)/withM.length):"—"}</b><div class="small muted">já com ${pct(SALEP())} de comissão e a embalagem</div></div>
       <div class="kpi"><small>Abaixo do alvo</small><b style="color:${low.length?"var(--red)":"inherit"}">${low.length}</b><div class="small muted">margem abaixo de ${Math.round(tgt*100)}%</div></div>
       <div class="kpi"><small>Lucro por mês</small><b>${fmt(Math.round(pm))}</b><div class="small muted">produtos com custo × vendas</div></div>`;
     const fil=r=>(S.pf2==="todos"||(S.pf2==="falta"?!r.c.ok:S.pf2==="ok"?r.c.ok:r.c.has&&r.c.mg!=null&&r.c.mg<tgt))&&(!q||norm(r.name+" "+r.cl+" "+r.cat+" "+r.it.map(i=>i.sku).join(" ")).includes(q));
@@ -912,12 +914,12 @@ async function vPrecos(v){
   draw();
 }
 function costCfgModal(after){
-  const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["sale_pct","Custos de venda: comissão e taxas de pagamento (% do preço)",3],["sale_fixed","Custo fixo por venda (MT): caixinha, saco, cartão",0],["target_margin","Margem alvo (%)",60]];
+  const F=[["usd_rate","1 USD = … MT (a taxa que realmente pagas)",65],["cny_rate","1 CNY = … MT",9.57],["zar_rate","1 ZAR = … MT",3.5],["eur_rate","1 EUR = … MT",68.8],["freight_kg","Frete aéreo porta-a-porta, com direitos (MT por kg)",1900],["iva","IVA incluído no preço de venda (%)",0],["sale_pct","Custo de Comissão (% do preço de venda)",3],["sale_fixed","Custo de embalagem por venda (MT): caixinha, saco, cartão",0],["target_margin","Margem alvo (%)",60]];
   const pctK=k=>k==="iva"||k==="target_margin"||k==="sale_pct";
   const m=document.createElement("div"); m.className="mod";
   m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Câmbio, frete e custos</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
     ${F.map(([k,l,def])=>{ const has=S.settings[k]!=null&&S.settings[k]!==""; const v=has?+S.settings[k]:def; return `<label class="l">${l}</label><input class="f" data-k="${k}" inputmode="decimal" value="${String(pctK(k)&&has?Math.round(v*1000)/10:v).replace(".",",")}">`; }).join("")}
-    <div class="small muted" style="margin-top:6px">Frete por peça = peso (g) × ${String(+(S.settings.freight_kg||1900)/1000).replace(".",",")} MT. Lucro = receita sem IVA − custo real − custos de venda.</div>
+    <div class="small muted" style="margin-top:6px">Frete por peça = peso (g) × ${String(+(S.settings.freight_kg||1900)/1000).replace(".",",")} MT. Custo real = peças + frete + embalagem. Lucro = receita sem IVA − custo real − comissão.</div>
     <button class="btn" id="cfgsv" style="width:100%;margin-top:14px">Guardar</button></div>`;
   $("#cfgsv",m).onclick=async()=>{ const b={}; for(const i of $$("[data-k]",m)){ const n=+i.value.replace(",","."); if(!isFinite(n)||n<0){ toast("Valor inválido: "+i.previousElementSibling.textContent); return; } b[i.dataset.k]=pctK(i.dataset.k)?n/100:n; }
     try{ await api("/settings",{method:"PUT",body:b}); Object.assign(S.settings,b); m.remove(); toast("Guardado"); after(); }catch(e){toast(e.message);} };

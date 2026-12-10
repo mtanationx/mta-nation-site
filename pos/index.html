@@ -733,6 +733,7 @@ async function vLog(v){
   let rows; try{ rows=(await api("/logistics")).rows; }catch(e){ $("#lb").innerHTML=`<p class="empty">${esc(e.message)}</p>`; return; }
   const year=S.today.slice(0,4), open=rows.filter(r=>r.status!=="Recebido"), yr=rows.filter(r=>(r.order_day||"").startsWith(year));
   const invY=yr.reduce((a,r)=>a+(r.mzn||0)+(r.pickup||0),0), usdY=yr.reduce((a,r)=>a+(r.usd||0),0);
+  const pkY=yr.reduce((a,r)=>a+(r.pickup||0),0), pkN=yr.filter(r=>r.pickup).length, pkVia=via=>yr.filter(r=>r.via===via).reduce((a,r)=>a+(r.pickup||0),0);
   const pk=rows.filter(r=>r.pickup&&r.mzn), pkPct=pk.length?pk.reduce((a,r)=>a+r.pickup,0)/pk.reduce((a,r)=>a+r.mzn,0)*100:0;
   const avgDays=via=>{const x=rows.filter(r=>r.via===via&&r.status==="Recebido"&&r.order_day&&r.arrival_day).map(r=>daysBetween(r.order_day,r.arrival_day)).filter(d=>d>=0);return x.length?Math.round(x.reduce((a,b)=>a+b,0)/x.length):null;};
   const air=avgDays("Aérea"), sea=avgDays("Marítima");
@@ -749,7 +750,7 @@ async function vLog(v){
   $("#lb").innerHTML=`<div class="kpis" style="margin-top:12px">
       <div class="kpi" style="border-color:var(--ink)"><small>Em curso</small><b>${open.length} encomendas</b><div class="small muted">${fmt(open.reduce((a,r)=>a+(r.mzn||0),0))} · ${usd(open.reduce((a,r)=>a+(r.usd||0),0))}</div></div>
       <div class="kpi"><small>Investido em ${year}</small><b>${fmt(invY)}</b><div class="small muted">${usd(usdY)} + levantamentos</div></div>
-      <div class="kpi"><small>Levantamento médio</small><b>${pkPct.toFixed(0)}%</b><div class="small muted">do valor da encomenda</div></div>
+      <div class="kpi"><small>Levantamentos em ${year}</small><b>${fmt(pkY)}</b><div class="small muted">${pkPct.toFixed(0)}% do valor · ${pkN} ${pkN===1?"envio":"envios"}</div><div class="small muted">✈️ ${fmt(pkVia("Aérea")).replace(" MT","")} · 🚢 ${fmt(pkVia("Marítima"))}</div></div>
       <div class="kpi"><small>Tempo de entrega</small><b>✈️ ${air??"—"}d · 🚢 ${sea??"—"}d</b><div class="small muted">média até receber</div></div></div>
     <div class="srch"><input id="lq" placeholder="Pesquisar encomenda, fornecedor, tracking…" value="${esc(S.lq)}">
       <div class="cats">${[["curso","Em curso"],["recebidas","Recebidas"],["todas","Todas"]].map(([k,l])=>`<button class="chip ${S.lf===k?"on":""}" data-lf="${k}">${l}</button>`).join("")}<span style="width:10px"></span>${["",...LBRAND].map(b=>`<button class="chip ${S.lb===b?"on":""}" data-lb="${b}">${b||"Todas as marcas"}</button>`).join("")}</div></div>

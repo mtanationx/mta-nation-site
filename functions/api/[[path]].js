@@ -781,7 +781,14 @@ export async function onRequest(ctx) {
       ]);
       const acc = await accR.json(), camp = await campR.json(), tot = await totR.json();
       const e = acc.error || camp.error || tot.error;
-      if (e) return json({ month, configured: true, error: e.message || "Erro Meta", pos, rate });
+      if (e) {
+        // Código 200 "API access blocked": bloqueio da app ou da conta do administrador no Meta, não do token nem do código.
+        const blocked = e.code === 200 && /blocked/i.test(e.message || "");
+        const msg = blocked
+          ? "O Meta bloqueou o acesso da app à API (código 200). Não é o token nem o POS: abra a app em developers.facebook.com e resolva as \"Ações necessárias\", confirme qualquer verificação de segurança na sua conta Facebook e, se continuar, gere um token novo de System User com ads_read e atualize META_TOKEN no Cloudflare."
+          : `${e.message || "Erro Meta"}${e.code ? ` (código ${e.code}${e.error_subcode ? "/" + e.error_subcode : ""})` : ""}`;
+        return json({ month, configured: true, error: msg, pos, rate });
+      }
       const act_ = (arr, t) => +((arr || []).find(a => a.action_type === t) || {}).value || 0;
       const MSG = "onsite_conversion.messaging_conversation_started_7d", FIRST = "onsite_conversion.messaging_first_reply";
       const pick = r => ({ spend: +r.spend || 0, impressions: +r.impressions || 0, reach: +r.reach || 0, clicks: +r.clicks || 0, conversations: act_(r.actions, MSG), new_contacts: act_(r.actions, FIRST) });

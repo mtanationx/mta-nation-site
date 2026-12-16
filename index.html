@@ -394,6 +394,26 @@ if(MTA_BN)document.write('<link rel="preload" as="image" type="image/webp" image
   .card .pr s,.sb .pr s{font-weight:400;color:var(--muted);font-size:.8em;margin-left:6px}
   .sb .pr em{font-style:normal;font-size:12px;font-weight:700;background:#d6302a;color:#fff;padding:3px 8px;border-radius:4px;margin-left:8px;vertical-align:middle}
 </style>
+<!-- ===== Meta Pixel (anúncios Facebook/Instagram) =====
+     Para ligar: cola aqui o ID do teu Pixel (Gestor de Eventos da Meta → Fontes de dados → o teu Pixel → ID, só números).
+     Se ficar "" o Pixel fica desligado e o site funciona igual. -->
+<script>
+window.META_PIXEL_ID = "3450935681761249";
+/* A Meta não aceita meticais (MZN) como moeda. O valor vai convertido para USD com esta taxa; o preço em MT segue também em "price_mt". */
+window.MT_POR_USD = 64;
+(function(id){
+  window.mtaTrack = function(){};
+  if(!/^\d{6,20}$/.test(id)) return;
+  !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+  n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+  document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init', id);
+  fbq('track', 'PageView');
+  window.mtaTrack = function(ev, params){ try{ fbq('track', ev, params||{}); }catch(e){} };
+})(window.META_PIXEL_ID);
+</script>
 </head>
 <body>
 
@@ -480,6 +500,16 @@ if(MTA_BN)document.write('<link rel="preload" as="image" type="image/webp" image
 <script>
 const WA = "258875165875";
 const waLink = msg => "https://wa.me/" + WA + "?text=" + encodeURIComponent(msg);
+/* Meta Pixel: "Contact" = clique que abre o WhatsApp. items = [{id,name,price}] */
+function pixelParams(items, origem){
+  const ok=items.filter(x=>x&&x.id), mt=ok.reduce((a,x)=>a+(x.price||0),0);
+  const o={ content_type:"product", content_ids:ok.map(x=>x.id), content_name:ok.map(x=>x.name).join(", ")||origem,
+    contents:ok.map(x=>({id:x.id,quantity:1,item_price:x.price?Math.round(x.price/MT_POR_USD*100)/100:0})),
+    num_items:ok.length, origem:origem };
+  if(mt){ o.value=Math.round(mt/MT_POR_USD*100)/100; o.currency="USD"; o.price_mt=mt; }
+  return o;
+}
+function trackWhats(items, origem){ mtaTrack("Contact", pixelParams(items||[], origem)); }
 
 const CATS = [
   { id:"pingentes", name:"Colar com Pingente", groups:[
@@ -790,6 +820,7 @@ function totTxt(items,extra){ const t=bagTotal(items)+(extra||0), q=items.some(x
 function sendOrder(items){
   let msg=`Olá MTA Nation! Quero encomendar:\n\n`+items.map(x=>x.lines.join("\n")).join("\n\n");
   if(items.length>1) msg+=`\n\nTotal: ${fmt(bagTotal(items))}${items.some(x=>x.price==null)?" + preço do conjunto (a confirmar)":""}`;
+  trackWhats(items,"encomenda");
   BAG=[]; saveBag(); closeUpsell(); location.href=waLink(msg);
 }
 function goWhats(withAdds){ sendOrder(BAG.concat(currentItems(withAdds))); }
@@ -889,6 +920,7 @@ document.querySelectorAll("section.cat").forEach(s=>io.observe(s));
 setActive(CATS[0].id);
 
 document.getElementById("fab").href = waLink("Olá MTA Nation! Vi o vosso catálogo e gostaria de mais informações.");
+document.getElementById("fab").addEventListener("click",()=>trackWhats([],"Fala connosco"));
 
 /* product sheet */
 const sheet=document.getElementById("sheet"), scrim=document.getElementById("scrim");
@@ -907,7 +939,9 @@ function chips(name, arr, sel){
 }
 function open(id, push=true){
   const p=ALL[id]; if(!p) return;
+  const jaAberto=cur===p&&sheet.classList.contains("on");
   cur=p; mat=(FIN[id]&&FIN[id].ouro===1)?"ouro":"prata"; if(p.onlyMats) mat=p.onlyMats[0]; opt=0; size=-1;
+  if(!jaAberto){ const pp=pixelParams([{id:p.id,name:p.name,price:p.opts?p.opts[0].price:p.price}],"produto"); delete pp.origem; mtaTrack("ViewContent",pp); }
   const pics=[...Array(p.imgs)].map((_,i)=>i===0?`<img id="g1" src="img/t/${p.id}.jpg" alt="${esc(p.name)} foto 1">`:`<img src="${img(p,i+1)}" alt="${esc(p.name)} foto ${i+1}" decoding="async" loading="lazy">`).join("");
   sheet.innerHTML=`
     <button class="x" aria-label="Fechar" id="x">×</button>
@@ -961,7 +995,7 @@ function open(id, push=true){
     sheet.querySelectorAll('input[name="gmode"]').forEach(x=>x.addEventListener("change",calc));
   }
   sheet.querySelector("#order").addEventListener("click",e=>{
-    if(soldNow()) return;
+    if(soldNow()){ trackWhats([{id:cur.id,name:cur.name,price:price()}],"avisa-me esgotado"); return; }
     if(cur.sizes && size<0){
       e.preventDefault();
       const l=sheet.querySelector("#szl"); l.classList.add("err"); l.textContent="Escolhe o tamanho primeiro";

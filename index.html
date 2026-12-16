@@ -899,16 +899,12 @@ main.innerHTML = CATS.map(c=>{
   </section>`;
 }).join("");
 
-// Telemóvel (sem rato): quando um cartão pára no meio do ecrã, mostra a 2.ª foto; volta à 1.ª quando sai
-if(matchMedia("(hover:none)").matches && "IntersectionObserver" in window){
-  const tmr=new WeakMap();
-  const io=new IntersectionObserver(es=>es.forEach(e=>{
-    const c=e.target; clearTimeout(tmr.get(c));
-    if(e.isIntersecting) tmr.set(c,setTimeout(()=>c.classList.add("flip"),600));
-    else c.classList.remove("flip");
-  }),{rootMargin:"-35% 0px -35% 0px"});
-  main.querySelectorAll(".card.two").forEach(c=>io.observe(c));
-}
+// Telemóvel (sem rato): a 2.ª foto só aparece quando se toca no cartão (como o hover no computador); volta à 1.ª ao tocar noutro
+main.addEventListener("touchstart",e=>{
+  const c=e.target.closest(".card.two");
+  main.querySelectorAll(".card.flip").forEach(x=>{ if(x!==c) x.classList.remove("flip"); });
+  if(c) c.classList.add("flip");
+},{passive:true});
 
 // Barra de categorias: separador ativo vai para o centro + esbatimento/seta quando há mais
 const tfl=document.getElementById("tfl"), tfr=document.getElementById("tfr");

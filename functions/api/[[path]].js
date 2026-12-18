@@ -590,6 +590,37 @@ export async function onRequest(ctx) {
     return json({ ok: true });
   }
 
+  // Produtos novos criados no POS (admin): ficam em settings.extra_products e juntam-se ao products.json
+  if (path === "/products" && m === "POST") {
+    if (!admin) return err("Só o admin pode adicionar produtos", 403);
+    const name = String(body.name || "").trim().slice(0, 60), cat = String(body.cat || "").trim().slice(0, 40);
+    if (!name || !cat) return err("Nome e categoria são obrigatórios");
+    const price = Math.max(0, Math.round(+body.price || 0));
+    const cores = (Array.isArray(body.cores) ? body.cores : []).filter(c => c === "ouro" || c === "prata");
+    const sizes = [...new Set((Array.isArray(body.sizes) ? body.sizes : []).map(x => String(x).trim().slice(0, 12)).filter(Boolean))].slice(0, 20);
+    const base = await env.ASSETS.fetch(new URL("/pos/products.json", req.url)).then(r => r.json()).catch(() => []);
+    const cur = await db.prepare(`SELECT v FROM settings WHERE k='extra_products'`).first();
+    let extra = []; try { extra = JSON.parse((cur || {}).v || "[]"); } catch (e) {}
+    const slug = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "produto";
+    const taken = new Set(base.concat(extra).map(p => p.id));
+    let id = slug, i = 2; while (taken.has(id)) id = slug + "-" + i++;
+    const TIPO = { "Colar com Pingente": "Pingente", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Magnolia": "Anel", "Pérolas": "Pérolas", "Brincos": "Brincos", "Caixinha MTA": "Embalagem" };
+    const p = { id, name, cat, tipo: TIPO[cat] || cat, price, mats: cores.length > 0, sizes, img: false, added: today(), by: user.name };
+    if (cores.length === 1) p.onlyMats = cores;
+    extra.push(p);
+    await db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra)).run();
+    return json({ ok: true, product: p });
+  }
+  if (path.startsWith("/products/") && m === "DELETE") {
+    if (!admin) return err("Só o admin", 403);
+    const id = decodeURIComponent(path.slice(10));
+    const cur = await db.prepare(`SELECT v FROM settings WHERE k='extra_products'`).first();
+    let extra = []; try { extra = JSON.parse((cur || {}).v || "[]"); } catch (e) {}
+    if (!extra.some(p => p.id === id)) return err("Só se podem remover produtos criados no POS", 404);
+    await db.batch([db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra.filter(p => p.id !== id))), db.prepare(`DELETE FROM stock WHERE product_id=?`).bind(id)]);
+    return json({ ok: true });
+  }
+
   // Stock (admin)
   if (path === "/stock" && m === "PUT") {
     if (!admin) return err("Só o admin pode alterar stock", 403);

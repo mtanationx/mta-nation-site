@@ -320,7 +320,7 @@ function prefetch(){ if(!S.user||S.pf) return; S.pf=1; const t=S.today; ["/sales
 // products.json + produtos criados no POS (Stock › Adicionar produto, só admin)
 function mergeProducts(){ let ex=[]; try{ ex=JSON.parse(S.settings.extra_products||"[]"); }catch(e){}
   S.products=(S.baseProducts||[]).map(p=>({...p})).concat(ex.map(p=>({...p}))); }
-const pImg=p=>p.img?`/img/t/${p.id}.jpg`:p.photo?`/api/products/${encodeURIComponent(p.id)}/photo?v=${p.photo}`:"";
+const pImg=p=>p.img?`/img/t/${p.pic||p.id}.jpg`:p.photo?`/api/products/${encodeURIComponent(p.id)}/photo?v=${p.photo}`:"";
 async function boot(){
   const pj=S.baseProducts?null:fetch("products.json",{cache:"no-cache"}).then(r=>r.json()); // em paralelo com /boot
   const d=await api("/boot"); S.user=d.user; S.users=d.users; S.settings=d.settings; S.today=d.today; S.day=S.day||d.today;

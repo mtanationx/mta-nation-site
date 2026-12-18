@@ -614,7 +614,7 @@ export async function onRequest(ctx) {
     const slug = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "produto";
     const taken = new Set(base.concat(extra).map(p => p.id));
     let id = slug, i = 2; while (taken.has(id)) id = slug + "-" + i++;
-    const TIPO = { "Colar com Pingente": "Pingente", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Magnolia": "Anel", "Pérolas": "Pérolas", "Brincos": "Brincos", "Caixinha MTA": "Embalagem" };
+    const TIPO = { "Colar com Pingente": "Pingente", "Pingentes": "Pingente", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Magnolia": "Anel", "Pérolas": "Pérolas", "Brincos": "Brincos", "Caixinha MTA": "Embalagem" };
     const p = { id, name, cat, tipo: TIPO[cat] || cat, price, mats: cores.length > 0, sizes, img: false, added: today(), by: user.name };
     if (cores.length === 1) p.onlyMats = cores;
     if (body.photo && !okPhoto(body.photo)) return err("Foto inválida ou demasiado grande");

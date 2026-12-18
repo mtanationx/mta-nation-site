@@ -684,11 +684,11 @@ const MATS = [
 ];
 // Categorias escondidas por agora (voltam mais tarde)
 // ===== PINGENTES (só o pingente, sem fio) =====
-// Gerados a partir de "Colar com Pingente": mesmas fotos e nomes, id "pg-<id>". Preço = preço do colar − PING_DESC.
-const PING_DESC=650;
+// Gerados a partir de "Colar com Pingente": mesmas fotos e nomes, id "pg-<id>". Preço = preço do colar − PING_DESC (pedra: PING_PEDRA).
+const PING_DESC=650, PING_PEDRA=1050; // pingentes de pedra: preço fixo
 (()=>{ const src=CATS.find(c=>c.id==="pingentes"); if(!src) return;
   CATS.splice(CATS.indexOf(src)+1,0,{ id:"pingentes-solo", name:"Pingentes", groups:src.groups.map(g=>({ title:g.title, items:g.items.map(p=>({
-    ...p, id:"pg-"+p.id, pic:p.id, price:p.price==null?null:p.price-PING_DESC, tag:"Só pingente",
+    ...p, id:"pg-"+p.id, pic:p.id, price:p.price==null?null:g.title==="Pedra"?PING_PEDRA:p.price-PING_DESC, tag:"Só pingente",
     desc:"Só o pingente, sem fio. Junta-o a um dos nossos colares ou usa-o no teu."+(p.desc?"\n"+p.desc:"") })) })) });
 })();
 const HIDDEN_CATS=["conjuntos"];

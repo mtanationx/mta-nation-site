@@ -683,6 +683,14 @@ const MATS = [
   { id:"prata", label:"Prateado", color:"url(img/swatch-prata.jpg) center/cover" },
 ];
 // Categorias escondidas por agora (voltam mais tarde)
+// ===== PINGENTES (só o pingente, sem fio) =====
+// Gerados a partir de "Colar com Pingente": mesmas fotos e nomes, id "pg-<id>". Preço = preço do colar − PING_DESC (pedra: PING_PEDRA).
+const PING_DESC=650, PING_PEDRA=1050; // pingentes de pedra: preço fixo
+(()=>{ const src=CATS.find(c=>c.id==="pingentes"); if(!src) return;
+  CATS.splice(CATS.indexOf(src)+1,0,{ id:"pingentes-solo", name:"Pingentes", groups:src.groups.map(g=>({ title:g.title, items:g.items.map(p=>({
+    ...p, id:"pg-"+p.id, pic:p.id, price:p.price==null?null:g.title==="Pedra"?PING_PEDRA:p.price-PING_DESC, tag:"Só pingente",
+    desc:"Só o pingente, sem fio. Junta-o a um dos nossos colares ou usa-o no teu."+(p.desc?"\n"+p.desc:"") })) })) });
+})();
 const HIDDEN_CATS=["conjuntos"];
 const MENU_EXTRA=CATS.filter(c=>c.id==="conjuntos"); MENU_EXTRA.forEach(c=>c.groups.forEach(g=>{g.items=g.items.filter(p=>p.imgs); g.items.forEach(p=>{p.price=null; delete p.save;})}));
 for(let i=CATS.length-1;i>=0;i--) if(HIDDEN_CATS.includes(CATS[i].id)) CATS.splice(i,1);
@@ -744,6 +752,7 @@ const FIN = {
   "sand-stone":{ouro:1,prata:2},
   "mascote-2em1":{ouro:1,prata:2},
 };
+Object.keys(ALL).forEach(id=>{ const p=ALL[id]; if(p.pic&&FIN[p.pic]&&!FIN[id]) FIN[id]=FIN[p.pic]; });
 /* sizes */
 const BRACELET = ["19cm","21cm"], RING = ["6","7","8","9","10","11","12","13"];
 CATS.forEach(c=>c.groups.forEach(g=>g.items.forEach(p=>{
@@ -758,9 +767,9 @@ const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g,".") + " MT";
 // MAIS_VENDIDOS: muda esta lista para os teus produtos mais vendidos.
 const MAIS_VENDIDOS=["cuban-5mm","bussola","anel-onyx-a01","fio-cuban-3mm"];
 const CAIXINHA_ID="caixinha";
-const COMBINA={ pingentes:["mascotes"], colares:["mascotes"], mascotes:["colares","pingentes"], aneis:["aneis"], perolas:["perolas","mascotes"], brincos:["pingentes"], "caixinha-mta":["pingentes"] };
+const COMBINA={ pingentes:["mascotes"], "pingentes-solo":["colares"], colares:["mascotes"], mascotes:["colares","pingentes"], aneis:["aneis"], perolas:["perolas","mascotes"], brincos:["pingentes"], "caixinha-mta":["pingentes"] };
 let ORDER_LINES=[];
-const TIPO={pingentes:"Pingente",colares:"Colar",mascotes:"Mascote",aneis:"Anel",perolas:"Pérolas",brincos:"Brincos","caixinha-mta":"Embalagem"};
+const TIPO={pingentes:"Pingente","pingentes-solo":"Pingente",colares:"Colar",mascotes:"Mascote",aneis:"Anel",perolas:"Pérolas",brincos:"Brincos","caixinha-mta":"Embalagem"};
 function upOK(p){ return p && p.price!=null && !p.soldOut && !((p.soldOutMats||[]).includes(mat)) && p.id!==cur.id && p.imgs; }
 function pickUpsell(){
   const out=[], has=id=>out.some(x=>x.id===id);
@@ -802,7 +811,7 @@ function renderUpsell(){
     <div class="ups-k">Antes de encomendar</div>
     <h3>Completa o teu look</h3>
     <div class="ups-l">${upList.length?"":`<p class="ups-empty">Sem sugestões para esta peça.</p>`}${upList.map(p=>{const on=upSel.has(p.id);return `<div class="ups-i${on?" on":""}">
-      <img src="img/t/${p.id}.jpg" alt="" loading="lazy">
+      <img src="img/t/${p.pic||p.id}.jpg" alt="" loading="lazy">
       <div class="ups-t"><em>${TIPO[p.catId]||""}</em><b>${esc(p.name)}</b><span>${fmt(p.price)}${p.was?` <s>${fmt(p.was)}</s>`:""}</span></div>
       <button class="ups-a" data-add="${p.id}" aria-pressed="${on}">${on?"✓ Adicionado":"+ Adicionar"}</button></div>`}).join("")}</div>
     ${BAG.length?`<p class="ups-bag">+ ${BAG.length} ${BAG.length===1?"artigo":"artigos"} já no carrinho (${totTxt(BAG)})</p>`:""}
@@ -815,7 +824,7 @@ function closeUpsell(){ const m=document.getElementById("ups"); if(m) m.classLis
 // ===== Carrinho (vários artigos numa só encomenda) =====
 let BAG=[]; try{ BAG=JSON.parse(localStorage.getItem("mtaBag")||"[]"); }catch(e){ BAG=[]; }
 function saveBag(){ try{ localStorage.setItem("mtaBag",JSON.stringify(BAG)); }catch(e){} renderBagBar(); }
-function nomeCompleto(p){ const t=TIPO[p.catId]; if(!t||p.catId==="caixinha-mta"||p.catId==="perolas") return p.name; return /^(colar|anel|mascote|pingente|brinco|pérola|perola|conjunto)/i.test(p.name)?p.name:`${t} ${p.name}`; }
+function nomeCompleto(p){ if(p.catId==="pingentes-solo") return `Pingente ${p.name} (sem fio)`; const t=TIPO[p.catId]; if(!t||p.catId==="caixinha-mta"||p.catId==="perolas") return p.name; return /^(colar|anel|mascote|pingente|brinco|pérola|perola|conjunto)/i.test(p.name)?p.name:`${t} ${p.name}`; }
 function addLine(p){ return `• ${nomeCompleto(p)} — ${fmt(p.price)}${p.sizes?` (${p.sizeLabel||"tamanho"} a confirmar)`:""}${p.mats!==false?` · Cor: ${MATS.find(x=>x.id===mat).label}`:""}`; }
 function currentItems(withAdds){
   const adds=withAdds?upList.filter(p=>upSel.has(p.id)):[];
@@ -854,7 +863,7 @@ function renderBag(){
     <button class="ups-x" data-x aria-label="Fechar">×</button>
     <div class="ups-k">A tua encomenda</div><h3>O teu carrinho</h3>
     <div class="ups-l">${BAG.map((x,i)=>`<div class="ups-i">
-      <img src="img/t/${x.id}.jpg" alt="" loading="lazy">
+      <img src="img/t/${x.pic||x.id}.jpg" alt="" loading="lazy">
       <div class="ups-t"><b>${esc(x.name)}</b><span>${x.price==null?"Preço sob consulta":fmt(x.price)}</span><small>${esc(x.lines.slice(1).map(l=>l.replace(/^•\s*/,"")).join(" · "))}</small></div>
       <button class="ups-rm" data-rm="${i}" aria-label="Remover">×</button></div>`).join("")||`<p class="ups-empty">O carrinho está vazio.</p>`}</div>
     ${BAG.length?`<button class="ups-go" data-bagsend>Encomendar pelo WhatsApp · ${totTxt(BAG)}</button>`:""}
@@ -862,7 +871,7 @@ function renderBag(){
   </div>`;
 }
 
-const img = (p,i) => `img/${p.id}-${i}.jpg`;
+const img = (p,i) => `img/${p.pic||p.id}-${i}.jpg`;
 const esc = s => s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* tabs + sections */
@@ -873,6 +882,7 @@ var noimg=`<div class="noimg"><img src="img/logo.png" alt=""><span>Foto em breve
 const BANNER_FOTOS=false; // false = banners lisos em preto; true = mostrar as fotos abaixo
 const CAT_BANNER={
   "pingentes":{img:"colar-anjo-3",pos:"50% 80%"},
+  "pingentes-solo":{img:"colar-cruz-1",pos:"50% 50%"},
   "colares":{img:"fio-rope-3mm-3",pos:"50% 45%"},
   "mascotes":{img:"mascote-2em1-4",pos:"50% 52%"},
   "aneis":{img:"anel-quadri-3",pos:"50% 42%"},
@@ -890,7 +900,7 @@ main.innerHTML = CATS.map(c=>{
     ${c.groups.map(g=>`${g.title?`<div class="sub">${g.title}</div>`:""}
       <div class="grid">${g.items.map(p=>`
         <button class="card${p.soldOut?" sold":""}${p.imgs>1&&!p.soldOut?" two":""}" data-p="${p.id}">
-          <div class="ph">${p.imgs?`<img src="img/t/${p.id}.jpg" alt="${esc(p.name)}" loading="lazy" decoding="async" width="480" height="480">${p.imgs>1&&!p.soldOut?`<img class="alt" src="img/t/${p.id}-2.jpg" alt="" loading="lazy" decoding="async" width="480" height="480">`:""}`:noimg}${badge(p)}</div>
+          <div class="ph">${p.imgs?`<img src="img/t/${p.pic||p.id}.jpg" alt="${esc(p.name)}" loading="lazy" decoding="async" width="480" height="480">${p.imgs>1&&!p.soldOut?`<img class="alt" src="img/t/${p.pic||p.id}-2.jpg" alt="" loading="lazy" decoding="async" width="480" height="480">`:""}`:noimg}${badge(p)}</div>
           <div class="tx">
             <span class="nm">${esc(p.name)}</span>
             <span class="tg">${esc(p.tag||"")}</span>
@@ -956,7 +966,7 @@ function open(id, push=true){
   const jaAberto=cur===p&&sheet.classList.contains("on");
   cur=p; mat=(FIN[id]&&FIN[id].ouro===1)?"ouro":"prata"; if(p.onlyMats) mat=p.onlyMats[0]; opt=0; size=-1;
   if(!jaAberto){ const pp=pixelParams([{id:p.id,name:p.name,price:p.opts?p.opts[0].price:p.price}],"produto"); delete pp.origem; mtaTrack("ViewContent",pp); }
-  const pics=[...Array(p.imgs)].map((_,i)=>i===0?`<img id="g1" src="img/t/${p.id}.jpg" alt="${esc(p.name)} foto 1">`:`<img src="${img(p,i+1)}" alt="${esc(p.name)} foto ${i+1}" decoding="async" loading="lazy">`).join("");
+  const pics=[...Array(p.imgs)].map((_,i)=>i===0?`<img id="g1" src="img/t/${p.pic||p.id}.jpg" alt="${esc(p.name)} foto 1">`:`<img src="${img(p,i+1)}" alt="${esc(p.name)} foto ${i+1}" decoding="async" loading="lazy">`).join("");
   sheet.innerHTML=`
     <button class="x" aria-label="Fechar" id="x">×</button>
     <div class="gal" id="gal">${p.imgs?pics:`<div class="noimg big">${noimg}</div>`}</div>
@@ -1231,7 +1241,7 @@ document.getElementById("toTop").addEventListener("click",e=>{e.preventDefault()
 (function(){
   const box=document.getElementById("srch"), inp=document.getElementById("srchIn"), res=document.getElementById("srchR");
   const norm=t=>(t||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
-  const SIN={anel:"aneis anel ring",aneis:"aneis anel",colar:"colares colar fio corrente chain",fio:"colares colar fio",mascote:"mascotes pulseira bracelete",pulseira:"mascotes pulseira",pingente:"pingentes pingente",brinco:"brincos brinco",perola:"perolas perola"};
+  const SIN={anel:"aneis anel ring",aneis:"aneis anel",colar:"colares colar fio corrente chain",fio:"colares colar fio",mascote:"mascotes pulseira bracelete",pulseira:"mascotes pulseira",pingente:"pingentes pingente sem fio",brinco:"brincos brinco",perola:"perolas perola"};
   const items=()=>CATS.flatMap(c=>c.groups.flatMap(g=>g.items.map(p=>({p,c,g}))));
   const hay=({p,c,g})=>norm([p.name,p.tag,c.name,c.id,g.title,TIPO[c.id],p.desc].join(" "));
   function render(){
@@ -1240,7 +1250,7 @@ document.getElementById("toTop").addEventListener("click",e=>{e.preventDefault()
     const words=q.replace(/([a-z])(\d)/g,"$1 $2").replace(/(\d)([a-z]{3,})/g,"$1 $2").split(/\s+/).filter(Boolean).map(w=>SIN[w]?SIN[w].split(" "):[w]);
     const out=items().filter(x=>{const h=hay(x), hc=h.replace(/[\s\-]+/g,""); return words.every(alts=>alts.some(a=>h.includes(a)||hc.includes(a.replace(/[\s\-]+/g,""))));});
     res.innerHTML=out.length?out.map(({p,c})=>`<button class="srch-i" data-id="${p.id}">
-      ${p.imgs?`<img src="img/t/${p.id}.jpg" alt="" loading="lazy">`:`<img alt="">`}
+      ${p.imgs?`<img src="img/t/${p.pic||p.id}.jpg" alt="" loading="lazy">`:`<img alt="">`}
       <div><em>${TIPO[c.id]||c.name}</em><b>${esc(p.name)}</b><span>${p.price==null?"Sob consulta":`${p.opts?"desde ":""}${fmt(p.price)}`}${p.was?`<s>${fmt(p.was)}</s>`:""}${p.soldOut?`<i class="so">Esgotado</i>`:""}</span></div></button>`).join("")
       :`<div class="srch-e">Nenhuma peça encontrada para "${esc(inp.value)}".</div>`;
   }
@@ -1259,7 +1269,7 @@ document.getElementById("toTop").addEventListener("click",e=>{e.preventDefault()
 // ===== Menu com categorias e destaques =====
 (function(){
   const m=document.getElementById("mnu"), body=document.getElementById("mnuB");
-  const IMG={pingentes:"colar-anjo-3",colares:"fio-rope-3mm-3",mascotes:"mascote-2em1-4",aneis:"anel-quadri-3",perolas:"mascote-perola-3mm-2",brincos:"brincos-2","caixinha-mta":"porta-joias-1"};
+  const IMG={pingentes:"colar-anjo-3","pingentes-solo":"colar-cruz-1",colares:"fio-rope-3mm-3",mascotes:"mascote-2em1-4",aneis:"anel-quadri-3",perolas:"mascote-perola-3mm-2",brincos:"brincos-2","caixinha-mta":"porta-joias-1"};
   const cats=()=>CATS.filter(c=>c.groups.some(g=>g.items.length));
   const conj=MENU_EXTRA[0];
   const itemsOf=c=>c.groups.flatMap(g=>g.items).filter(p=>p.imgs);
@@ -1275,7 +1285,7 @@ document.getElementById("toTop").addEventListener("click",e=>{e.preventDefault()
     const nm=c.name, lower=nm.toLowerCase();
     body.innerHTML=`<div class="mv-h">${nm}<button data-back aria-label="Voltar">‹</button></div>
       <div class="mv-t">${id==="conjuntos"?"Os nossos conjuntos":`Populares em ${lower}`}</div>
-      <div class="mv-c">${list.map(p=>`<button class="mv-p" data-p="${p.id}"><div class="im"><img src="img/t/${p.id}.jpg" alt="" loading="lazy">${SALE.on&&p.was?`<i class="bd">-${SALE.pct}%</i>`:""}</div><b>${esc(p.name)}</b><span>${p.price==null?"Sob consulta":`${p.opts?"desde ":""}${fmt(p.price)}`}${p.was?`<s>${fmt(p.was)}</s>`:""}</span></button>`).join("")}</div>
+      <div class="mv-c">${list.map(p=>`<button class="mv-p" data-p="${p.id}"><div class="im"><img src="img/t/${p.pic||p.id}.jpg" alt="" loading="lazy">${SALE.on&&p.was?`<i class="bd">-${SALE.pct}%</i>`:""}</div><b>${esc(p.name)}</b><span>${p.price==null?"Sob consulta":`${p.opts?"desde ":""}${fmt(p.price)}`}${p.was?`<s>${fmt(p.was)}</s>`:""}</span></button>`).join("")}</div>
       ${id==="conjuntos"?"":`<button class="mv-all" data-go="${id}">Ver todos · ${nm}<span>→</span></button>`}
       <div class="mv-l">${cats().filter(x=>x.id!==id).map(x=>`<button data-c="${x.id}">${x.name}<span>›</span></button>`).join("")}</div>`;
     body.scrollTop=0;

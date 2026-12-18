@@ -39,6 +39,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY AUTOINCREMENT, product_id TEXT, name TEXT, city TEXT, rating INTEGER NOT NULL, text TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'pending', featured INTEGER NOT NULL DEFAULT 0, sale_id INTEGER, day TEXT, created INTEGER, ip TEXT, by_user INTEGER)`,
   `CREATE INDEX IF NOT EXISTS reviews_prod ON reviews(product_id,status)`,
   `CREATE TABLE IF NOT EXISTS review_photos(review_id INTEGER PRIMARY KEY, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS product_photos(product_id TEXT PRIMARY KEY, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS reservations(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, ts INTEGER, customer TEXT, phone TEXT, customer_id INTEGER, items TEXT, total INTEGER NOT NULL, prepaid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'Aberta', user_id INTEGER, notes TEXT, closed_ts INTEGER)`,
   `CREATE TABLE IF NOT EXISTS day_close(day TEXT PRIMARY KEY, ts INTEGER, user_id INTEGER, expected INTEGER, counted INTEGER, diff INTEGER, breakdown TEXT, notes TEXT, sales_n INTEGER, sales_total INTEGER)`,
   `CREATE TABLE IF NOT EXISTS deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'Entrega', sale_id INTEGER, customer TEXT, phone TEXT, address TEXT, lat REAL, lng REAL, km REAL, km_total REAL, fee INTEGER, status TEXT NOT NULL DEFAULT 'Pendente', delivered_at INTEGER, notes TEXT, user_id INTEGER, ts INTEGER)`,
@@ -99,6 +100,7 @@ async function saveReviewPhoto(db, id, data) {
   if (!/^data:image\/(jpeg|png|webp);base64,/.test(data) || data.length > 1500000) throw new Error("Foto inválida ou demasiado grande");
   await db.batch([db.prepare(`INSERT INTO review_photos(review_id,data) VALUES(?,?) ON CONFLICT(review_id) DO UPDATE SET data=excluded.data`).bind(id, data), db.prepare(`UPDATE reviews SET has_photo=1 WHERE id=?`).bind(id)]);
 }
+const okPhoto = d => typeof d === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length <= 1500000;
 const COR_LABEL = { ouro: "Dourado", prata: "Prateado", "-": "—" };
 
 // Folha "Tabela de Preços e Margens" (Google Sheets, Dez 2026): peças, custos e conjuntos. Carregada uma vez; depois vive só no POS.
@@ -255,6 +257,14 @@ export async function onRequest(ctx) {
     const rows = (await db.prepare(`SELECT ${cols} FROM reviews WHERE status='approved' ORDER BY featured DESC, id DESC LIMIT 12`).all()).results;
     const agg = await db.prepare(`SELECT COUNT(*) n, AVG(rating) avg FROM reviews WHERE status='approved'`).first();
     return new Response(JSON.stringify({ rows, n: agg.n, avg: agg.avg }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=30" } });
+  }
+  // Foto de produto criado no POS (pública, para o ecrã Vender)
+  const ppM = path.match(/^\/products\/([^/]+)\/photo$/);
+  if (ppM && m === "GET") {
+    const r = await db.prepare(`SELECT data FROM product_photos WHERE product_id=?`).bind(decodeURIComponent(ppM[1])).first();
+    const mm = r && /^data:(image\/[a-z]+);base64,(.*)$/.exec(r.data); if (!mm) return new Response("", { status: 404 });
+    const bin = Uint8Array.from(atob(mm[2]), c => c.charCodeAt(0));
+    return new Response(bin, { headers: { "content-type": mm[1], "cache-control": "public, max-age=604800" } });
   }
   const rpM = path.match(/^\/reviews\/(\d+)\/photo$/);
   if (rpM && m === "GET") {
@@ -607,9 +617,24 @@ export async function onRequest(ctx) {
     const TIPO = { "Colar com Pingente": "Pingente", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Magnolia": "Anel", "Pérolas": "Pérolas", "Brincos": "Brincos", "Caixinha MTA": "Embalagem" };
     const p = { id, name, cat, tipo: TIPO[cat] || cat, price, mats: cores.length > 0, sizes, img: false, added: today(), by: user.name };
     if (cores.length === 1) p.onlyMats = cores;
+    if (body.photo && !okPhoto(body.photo)) return err("Foto inválida ou demasiado grande");
+    if (body.photo) p.photo = Date.now();
     extra.push(p);
-    await db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra)).run();
+    await db.batch([db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra)),
+      ...(body.photo ? [db.prepare(`INSERT INTO product_photos(product_id,data) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data=excluded.data`).bind(id, body.photo)] : [])]);
     return json({ ok: true, product: p });
+  }
+  if (ppM && m === "PUT") {
+    if (!admin) return err("Só o admin", 403);
+    const id = decodeURIComponent(ppM[1]);
+    if (!okPhoto(body.photo)) return err("Foto inválida ou demasiado grande");
+    const cur = await db.prepare(`SELECT v FROM settings WHERE k='extra_products'`).first();
+    let extra = []; try { extra = JSON.parse((cur || {}).v || "[]"); } catch (e) {}
+    const p = extra.find(x => x.id === id); if (!p) return err("Só para produtos criados no POS", 404);
+    p.photo = Date.now();
+    await db.batch([db.prepare(`INSERT INTO product_photos(product_id,data) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data=excluded.data`).bind(id, body.photo),
+      db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra))]);
+    return json({ ok: true, photo: p.photo });
   }
   if (path.startsWith("/products/") && m === "DELETE") {
     if (!admin) return err("Só o admin", 403);
@@ -617,7 +642,7 @@ export async function onRequest(ctx) {
     const cur = await db.prepare(`SELECT v FROM settings WHERE k='extra_products'`).first();
     let extra = []; try { extra = JSON.parse((cur || {}).v || "[]"); } catch (e) {}
     if (!extra.some(p => p.id === id)) return err("Só se podem remover produtos criados no POS", 404);
-    await db.batch([db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra.filter(p => p.id !== id))), db.prepare(`DELETE FROM stock WHERE product_id=?`).bind(id)]);
+    await db.batch([db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra.filter(p => p.id !== id))), db.prepare(`DELETE FROM stock WHERE product_id=?`).bind(id), db.prepare(`DELETE FROM product_photos WHERE product_id=?`).bind(id)]);
     return json({ ok: true });
   }
 

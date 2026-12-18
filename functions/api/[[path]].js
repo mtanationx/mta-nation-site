@@ -624,6 +624,30 @@ export async function onRequest(ctx) {
       ...(body.photo ? [db.prepare(`INSERT INTO product_photos(product_id,data) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data=excluded.data`).bind(id, body.photo)] : [])]);
     return json({ ok: true, product: p });
   }
+  const pM = path.match(/^\/products\/([^/]+)$/);
+  if (pM && m === "PUT") {
+    if (!admin) return err("Só o admin pode editar produtos", 403);
+    const id = decodeURIComponent(pM[1]);
+    const cur = await db.prepare(`SELECT v FROM settings WHERE k='extra_products'`).first();
+    let extra = []; try { extra = JSON.parse((cur || {}).v || "[]"); } catch (e) {}
+    const p = extra.find(x => x.id === id); if (!p) return err("Só se podem editar produtos criados no POS", 404);
+    const name = String(body.name || "").trim().slice(0, 60), cat = String(body.cat || "").trim().slice(0, 40);
+    if (!name || !cat) return err("Nome e categoria são obrigatórios");
+    if (body.photo && !okPhoto(body.photo)) return err("Foto inválida ou demasiado grande");
+    const cores = (Array.isArray(body.cores) ? body.cores : []).filter(c => c === "ouro" || c === "prata");
+    const sizes = [...new Set((Array.isArray(body.sizes) ? body.sizes : []).map(x => String(x).trim().slice(0, 12)).filter(Boolean))].slice(0, 20);
+    const TIPO = { "Colar com Pingente": "Pingente", "Pingentes": "Pingente", "Colares": "Colar", "Mascotes": "Mascote", "Anéis": "Anel", "Magnolia": "Anel", "Pérolas": "Pérolas", "Brincos": "Brincos", "Caixinha MTA": "Embalagem" };
+    Object.assign(p, { name, cat, tipo: TIPO[cat] || cat, price: Math.max(0, Math.round(+body.price || 0)), mats: cores.length > 0, sizes });
+    if (cores.length === 1) p.onlyMats = cores; else delete p.onlyMats;
+    if (body.photo) p.photo = Date.now();
+    // apaga o stock das variantes que deixaram de existir
+    const keep = new Set((cores.length ? cores : ["-"]).flatMap(c => (sizes.length ? sizes : ["-"]).map(z => c + "|" + z)));
+    const old = (await db.prepare(`SELECT cor,size FROM stock WHERE product_id=?`).bind(id).all()).results.filter(r => !keep.has(r.cor + "|" + r.size));
+    await db.batch([db.prepare(`INSERT INTO settings(k,v) VALUES('extra_products',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`).bind(JSON.stringify(extra)),
+      ...(body.photo ? [db.prepare(`INSERT INTO product_photos(product_id,data) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET data=excluded.data`).bind(id, body.photo)] : []),
+      ...old.map(r => db.prepare(`DELETE FROM stock WHERE product_id=? AND cor=? AND size=?`).bind(id, r.cor, r.size))]);
+    return json({ ok: true, product: p });
+  }
   if (ppM && m === "PUT") {
     if (!admin) return err("Só o admin", 403);
     const id = decodeURIComponent(ppM[1]);

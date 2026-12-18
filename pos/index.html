@@ -1651,7 +1651,8 @@ function vStock(v){
   const draw=()=>{ const q=norm($("#sq").value).trim().split(/\s+/).filter(Boolean);
     const rows=stockRows().filter(r=>{ const n=stk(r.p.id,r.cor,r.size); if(f==="low"&&!(n>0&&n<=5))return false; if(f==="zero"&&n!==0)return false; if(f==="none"&&n!=null)return false; return q.every(w=>norm(r.p.name+" "+r.p.cat+" "+r.p.id).includes(w)); }).slice(0,400);
     $("#sl").innerHTML=rows.map(r=>{const k=`${r.p.id}|${r.cor}|${r.size}`; const n=k in chg?chg[k]:stk(r.p.id,r.cor,r.size);
-      return `<div class="sr"><span>${esc(r.p.name)}${admin&&r.p.added?` <label class="rmp ph">${r.p.photo?"trocar foto":"+ foto"}<input type="file" accept="image/*" data-php="${esc(r.p.id)}" hidden></label> <button class="rmp" data-rmp="${esc(r.p.id)}" title="Criado no POS em ${dmy(r.p.added)}">remover</button>`:""}</span><span>${CORS[r.cor]||"—"}</span><span>${r.size==="-"?"—":esc(r.size)}</span>${admin?`<input data-k="${esc(k)}" inputmode="numeric" value="${n==null?"":n}" class="${n!=null&&n<=5?"low":""} ${k in chg?"chg":""}">`:`<b style="text-align:center" class="${n!=null&&n<=5?"":""}">${n==null?"—":n}</b>`}</div>`;}).join("")||`<p class="empty">Nada para mostrar.</p>`;
+      return `<div class="sr"><span>${esc(r.p.name)}${admin&&r.p.added?` <button class="rmp ph" data-edp="${esc(r.p.id)}">editar</button> <label class="rmp ph">${r.p.photo?"trocar foto":"+ foto"}<input type="file" accept="image/*" data-php="${esc(r.p.id)}" hidden></label> <button class="rmp" data-rmp="${esc(r.p.id)}" title="Criado no POS em ${dmy(r.p.added)}">remover</button>`:""}</span><span>${CORS[r.cor]||"—"}</span><span>${r.size==="-"?"—":esc(r.size)}</span>${admin?`<input data-k="${esc(k)}" inputmode="numeric" value="${n==null?"":n}" class="${n!=null&&n<=5?"low":""} ${k in chg?"chg":""}">`:`<b style="text-align:center" class="${n!=null&&n<=5?"":""}">${n==null?"—":n}</b>`}</div>`;}).join("")||`<p class="empty">Nada para mostrar.</p>`;
+    $$("[data-edp]").forEach(b=>b.onclick=()=>{ const p=S.products.find(x=>x.id===b.dataset.edp); if(p) newProductModal(async()=>{ await boot(); draw(); },p); });
     $$("[data-php]").forEach(i=>i.onchange=async()=>{ const fl=i.files[0]; if(!fl) return;
       try{ const photo=await shrinkImage(fl,700,0.8); await api("/products/"+encodeURIComponent(i.dataset.php)+"/photo",{method:"PUT",body:{photo}}); await boot(); toast("Foto guardada"); draw(); }catch(e){toast(e.message);} });
     $$("[data-rmp]").forEach(b=>b.onclick=async()=>{ const p=S.products.find(x=>x.id===b.dataset.rmp); if(!p) return;
@@ -1672,27 +1673,27 @@ function vStock(v){
   draw();
 }
 
-function newProductModal(after){
+function newProductModal(after,ed){
   const cats=[...new Set(S.products.map(p=>p.cat))];
-  let cat=cats[0]||"", cores=["ouro","prata"], photo=null;
+  let cat=ed?ed.cat:(cats[0]||""), cores=ed?(ed.mats?(ed.onlyMats||["ouro","prata"]):[]):["ouro","prata"], photo=null;
   const m=document.createElement("div"); m.className="mod";
   const close=()=>m.remove();
-  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Adicionar produto</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
-    <label class="l">Nome</label><input class="f" id="np_n" placeholder="ex: Cuban 10mm" maxlength="60">
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>${ed?"Editar produto":"Adicionar produto"}</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    <label class="l">Nome</label><input class="f" id="np_n" placeholder="ex: Cuban 10mm" maxlength="60" value="${ed?esc(ed.name):""}">
     <label class="l">Categoria</label><div class="opts" id="np_c">${cats.map(c=>`<button class="opt ${c===cat?"on":""}" data-c="${esc(c)}">${esc(c)}</button>`).join("")}<button class="opt" data-c="">+ Nova</button></div>
     <input class="f" id="np_cn" placeholder="Nome da nova categoria" maxlength="40" style="display:none;margin-top:8px">
-    <label class="l">Preço de venda (MT)</label><input class="f" id="np_p" inputmode="numeric" placeholder="ex: 1500">
-    <label class="l">Cores</label><div class="opts" id="np_m">${[["ouro","Dourado"],["prata","Prateado"]].map(([k,l])=>`<button class="opt on" data-m="${k}">${l}</button>`).join("")}</div>
+    <label class="l">Preço de venda (MT)</label><input class="f" id="np_p" inputmode="numeric" placeholder="ex: 1500" value="${ed&&ed.price?ed.price:""}">
+    <label class="l">Cores</label><div class="opts" id="np_m">${[["ouro","Dourado"],["prata","Prateado"]].map(([k,l])=>`<button class="opt ${cores.includes(k)?"on":""}" data-m="${k}">${l}</button>`).join("")}</div>
     <div class="small muted" style="margin-top:4px">Desliga as duas se o produto não tem cor.</div>
-    <label class="l">Fotografia (aparece em Vender)</label><div class="row" style="gap:12px;align-items:center"><div id="np_pv" style="width:84px;height:84px;border-radius:var(--rs);background:#efeeea;display:flex;align-items:center;justify-content:center;color:#9a9a9a;font-size:11px;overflow:hidden;flex:none">sem foto</div><label class="btn sec" style="cursor:pointer">📷 <span id="np_pl">Tirar / escolher foto</span><input type="file" id="np_ph" accept="image/*" style="display:none"></label></div>
+    <label class="l">Fotografia (aparece em Vender)</label><div class="row" style="gap:12px;align-items:center"><div id="np_pv" style="width:84px;height:84px;border-radius:var(--rs);background:#efeeea;display:flex;align-items:center;justify-content:center;color:#9a9a9a;font-size:11px;overflow:hidden;flex:none">${ed&&ed.photo?`<img src="${pImg(ed)}" alt="" style="width:100%;height:100%;object-fit:cover">`:"sem foto"}</div><label class="btn sec" style="cursor:pointer">📷 <span id="np_pl">${ed&&ed.photo?"Trocar foto":"Tirar / escolher foto"}</span><input type="file" id="np_ph" accept="image/*" style="display:none"></label></div>
     <div class="small muted" style="margin-top:4px">De preferência a foto do produto sozinho em fundo branco.</div>
-    <label class="l">Tamanhos (opcional)</label><input class="f" id="np_s" placeholder="ex: 19cm, 21cm  ou  7, 8, 9">
+    <label class="l">Tamanhos (opcional)</label><input class="f" id="np_s" placeholder="ex: 19cm, 21cm  ou  7, 8, 9" value="${ed?esc(ed.sizes.join(", ")):""}">
     <div class="small muted" style="margin-top:4px">Separa com vírgulas. Deixa vazio se não tem tamanhos.</div>
     <label class="l">Quantidade em stock</label><div id="np_q"></div>
-    <button class="btn" id="np_sv" style="width:100%;margin-top:14px">Adicionar</button>
-    <div class="small muted" style="margin-top:8px">O produto aparece logo em Vender. Deixa vazio o que ainda não contaste.</div></div>`;
+    <button class="btn" id="np_sv" style="width:100%;margin-top:14px">${ed?"Guardar":"Adicionar"}</button>
+    <div class="small muted" style="margin-top:8px">${ed?"Se tirares uma cor ou um tamanho, o stock dessa variante é apagado.":"O produto aparece logo em Vender. Deixa vazio o que ainda não contaste."}</div></div>`;
   const npSizes=()=>[...new Set($("#np_s",m).value.split(/[,;]/).map(x=>x.trim().slice(0,12)).filter(Boolean))];
-  const qv={};
+  const qv={}; if(ed) for(const k in S.stock){ if(k.startsWith(ed.id+"|")&&S.stock[k]!=null) qv[k.slice(ed.id.length+1)]=String(S.stock[k]); }
   const drawQ=()=>{ $$("#np_q input",m).forEach(i=>qv[i.dataset.q]=i.value);
     const cs=cores.length?cores:["-"], ss=npSizes().length?npSizes():["-"];
     $("#np_q",m).innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">${cs.flatMap(c=>ss.map(z=>{ const k=c+"|"+z, lb=[c==="-"?"":COR[c],z==="-"?"":z].filter(Boolean).join(" · ")||"Quantidade";
@@ -1702,16 +1703,16 @@ function newProductModal(after){
   $$("[data-c]",m).forEach(b=>b.onclick=()=>{ cat=b.dataset.c; $$("[data-c]",m).forEach(x=>x.classList.toggle("on",x===b)); $("#np_cn",m).style.display=cat?"none":""; if(!cat) $("#np_cn",m).focus(); });
   $("#np_ph",m).onchange=async e=>{ const fl=e.target.files[0]; if(!fl) return; try{ photo=await shrinkImage(fl,700,0.8); $("#np_pv",m).innerHTML=`<img src="${photo}" alt="" style="width:100%;height:100%;object-fit:cover">`; $("#np_pl",m).textContent="Trocar foto"; }catch(er){ toast(er.message); } };
   $$("[data-m]",m).forEach(b=>b.onclick=()=>{ b.classList.toggle("on"); cores=$$("[data-m]",m).filter(x=>x.classList.contains("on")).map(x=>x.dataset.m); drawQ(); });
-  drawQ();
+  drawQ(); const qv0={...qv};
   $("#np_sv",m).onclick=async()=>{ const name=$("#np_n",m).value.trim(), c=cat||$("#np_cn",m).value.trim(), price=+$("#np_p",m).value.replace(/\D/g,"");
     if(!name){ toast("Escreve o nome"); return; } if(!c){ toast("Escolhe ou escreve a categoria"); return; }
-    if(S.products.some(p=>norm(p.name)===norm(name)&&p.cat===c)&&!await confirmBox(`Já existe “${name}” em ${c}. Adicionar outro com o mesmo nome?`)) return;
+    if(S.products.some(p=>p!==ed&&(!ed||p.id!==ed.id)&&norm(p.name)===norm(name)&&p.cat===c)&&!await confirmBox(`Já existe “${name}” em ${c}. Adicionar outro com o mesmo nome?`)) return;
     const sizes=npSizes();
     const b=$("#np_sv",m); b.disabled=true;
-    try{ const r=await api("/products",{method:"POST",body:{name,cat:c,price,cores,sizes,photo}});
-      const rows=$$("#np_q input",m).filter(i=>i.value!=="").map(i=>{ const [cor,size]=i.dataset.q.split("|"); return {product_id:r.product.id,cor,size,qty:i.value}; });
-      if(rows.length){ try{ await api("/stock",{method:"PUT",body:{rows,reason:"produto novo"}}); }catch(e){ toast("Produto criado, mas o stock não foi guardado: "+e.message); } }
-      close(); toast("Produto adicionado"); after(r.product); }catch(e){ b.disabled=false; toast(e.message); } };
+    try{ const r=ed?await api("/products/"+encodeURIComponent(ed.id),{method:"PUT",body:{name,cat:c,price,cores,sizes,photo}}):await api("/products",{method:"POST",body:{name,cat:c,price,cores,sizes,photo}});
+      const rows=$$("#np_q input",m).filter(i=>ed?i.value!==(qv0[i.dataset.q]||""):i.value!=="").map(i=>{ const [cor,size]=i.dataset.q.split("|"); return {product_id:r.product.id,cor,size,qty:i.value}; });
+      if(rows.length){ try{ await api("/stock",{method:"PUT",body:{rows,reason:ed?"editar produto":"produto novo"}}); }catch(e){ toast("Produto criado, mas o stock não foi guardado: "+e.message); } }
+      close(); toast(ed?"Produto guardado":"Produto adicionado"); after(r.product); }catch(e){ b.disabled=false; toast(e.message); } };
   $("[data-x]",m).onclick=close; m.onclick=e=>{if(e.target===m)close();};
   document.body.appendChild(m); $("#np_n",m).focus();
 }

@@ -183,6 +183,7 @@ tr.void td{opacity:.45;text-decoration:line-through}
 .sec-h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:22px 0 10px}
 .sec-h h3,.cart h3{margin:0;font-size:16px;font-weight:700;letter-spacing:.01em;}
 /* stock */
+.rmp{background:none;border:0;padding:0 0 0 6px;font:inherit;font-size:11px;color:var(--red);text-decoration:underline;cursor:pointer}
 .sr{display:grid;grid-template-columns:1fr 76px 76px 120px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .sr input{width:100%;min-height:40px;padding:6px;border:1px solid var(--line2);border-radius:var(--rs);text-align:center}
 .sr input.low{color:var(--red);font-weight:700}
@@ -315,11 +316,15 @@ async function api(path,opt={}){
   return d;
 }
 function prefetch(){ if(!S.user||S.pf) return; S.pf=1; const t=S.today; ["/sales?day="+t,"/cash","/close?day="+t].forEach(p=>api(p).catch(()=>{})); }
+// products.json + produtos criados no POS (Stock › Adicionar produto, só admin)
+function mergeProducts(){ let ex=[]; try{ ex=JSON.parse(S.settings.extra_products||"[]"); }catch(e){}
+  S.products=(S.baseProducts||[]).map(p=>({...p})).concat(ex.map(p=>({...p}))); }
 async function boot(){
-  const pj=S.products.length?null:fetch("products.json",{cache:"no-cache"}).then(r=>r.json()); // em paralelo com /boot
+  const pj=S.baseProducts?null:fetch("products.json",{cache:"no-cache"}).then(r=>r.json()); // em paralelo com /boot
   const d=await api("/boot"); S.user=d.user; S.users=d.users; S.settings=d.settings; S.today=d.today; S.day=S.day||d.today;
   S.stock={}; d.stock.forEach(r=>S.stock[`${r.product_id}|${r.cor}|${r.size}`]=r.qty);
-  if(pj) S.products=await pj;
+  if(pj) S.baseProducts=await pj;
+  mergeProducts();
   const pp=S.settings.prices?JSON.parse(S.settings.prices):{}; S.products.forEach(p=>{ if(pp[p.id]!=null) p.price=+pp[p.id]; });
 }
 
@@ -1631,20 +1636,23 @@ function pontoDetail(r,after){
 
 /* ----- stock ----- */
 function stockRows(){
-  const rows=[]; S.products.forEach(p=>{ const cors=p.mats?["ouro","prata"]:["-"], sz=p.sizes.length?p.sizes:["-"]; cors.forEach(c=>sz.forEach(s=>rows.push({p,cor:c,size:s}))); }); return rows;
+  const rows=[]; S.products.forEach(p=>{ const cors=p.mats?(p.onlyMats||["ouro","prata"]):["-"], sz=p.sizes.length?p.sizes:["-"]; cors.forEach(c=>sz.forEach(s=>rows.push({p,cor:c,size:s}))); }); return rows;
 }
 function vStock(v){
   const admin=S.user.role==="admin";
   const chg={};
   v.innerHTML=`<div class="wrap"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><h2 style="margin:0;font-size:18px">Stock</h2>
-    ${admin?`<div class="row"><button class="btn sec" id="imp">Importar da Google Sheet</button><button class="btn" id="sv" disabled>Guardar alterações</button></div>`:""}</div>
+    ${admin?`<div class="row" style="flex-wrap:wrap"><button class="btn sec" id="addp">+ Adicionar produto</button><button class="btn sec" id="imp">Importar da Google Sheet</button><button class="btn" id="sv" disabled>Guardar alterações</button></div>`:""}</div>
     <div class="srch" style="margin-top:10px"><input id="sq" placeholder="Filtrar (ex: grego, cuban 3, rope)"><div class="cats"><button class="chip on" data-f="all">Todos</button><button class="chip" data-f="low">Stock baixo (1–5)</button><button class="chip" data-f="zero">Esgotados</button><button class="chip" data-f="none">Sem contagem</button></div></div>
     <div class="card"><div class="sr small muted" style="font-weight:700"><span>Artigo</span><span>Cor</span><span>Tam.</span><span style="text-align:center">Qtd</span></div><div id="sl"></div></div></div>`;
   let f="all";
   const draw=()=>{ const q=norm($("#sq").value).trim().split(/\s+/).filter(Boolean);
     const rows=stockRows().filter(r=>{ const n=stk(r.p.id,r.cor,r.size); if(f==="low"&&!(n>0&&n<=5))return false; if(f==="zero"&&n!==0)return false; if(f==="none"&&n!=null)return false; return q.every(w=>norm(r.p.name+" "+r.p.cat+" "+r.p.id).includes(w)); }).slice(0,400);
     $("#sl").innerHTML=rows.map(r=>{const k=`${r.p.id}|${r.cor}|${r.size}`; const n=k in chg?chg[k]:stk(r.p.id,r.cor,r.size);
-      return `<div class="sr"><span>${esc(r.p.name)}</span><span>${CORS[r.cor]||"—"}</span><span>${r.size==="-"?"—":esc(r.size)}</span>${admin?`<input data-k="${esc(k)}" inputmode="numeric" value="${n==null?"":n}" class="${n!=null&&n<=5?"low":""} ${k in chg?"chg":""}">`:`<b style="text-align:center" class="${n!=null&&n<=5?"":""}">${n==null?"—":n}</b>`}</div>`;}).join("")||`<p class="empty">Nada para mostrar.</p>`;
+      return `<div class="sr"><span>${esc(r.p.name)}${admin&&r.p.added?` <button class="rmp" data-rmp="${esc(r.p.id)}" title="Criado no POS em ${dmy(r.p.added)}">remover</button>`:""}</span><span>${CORS[r.cor]||"—"}</span><span>${r.size==="-"?"—":esc(r.size)}</span>${admin?`<input data-k="${esc(k)}" inputmode="numeric" value="${n==null?"":n}" class="${n!=null&&n<=5?"low":""} ${k in chg?"chg":""}">`:`<b style="text-align:center" class="${n!=null&&n<=5?"":""}">${n==null?"—":n}</b>`}</div>`;}).join("")||`<p class="empty">Nada para mostrar.</p>`;
+    $$("[data-rmp]").forEach(b=>b.onclick=async()=>{ const p=S.products.find(x=>x.id===b.dataset.rmp); if(!p) return;
+      if(!await confirmBox(`Remover o produto “${p.name}” do POS? O stock dele também é apagado. As vendas já feitas ficam no histórico.`,{ok:"Remover",danger:true})) return;
+      try{ await api("/products/"+encodeURIComponent(p.id),{method:"DELETE"}); await boot(); toast("Produto removido"); draw(); }catch(e){toast(e.message);} });
     $$("#sl input").forEach(i=>i.oninput=()=>{chg[i.dataset.k]=i.value.replace(/\D/g,""); i.classList.add("chg"); $("#sv").disabled=false; $("#sv").textContent=`Guardar ${Object.keys(chg).length} alterações`;});
   };
   $("#sq").oninput=draw;
@@ -1652,11 +1660,40 @@ function vStock(v){
   if(admin){
     $("#sv").onclick=async()=>{ const rows=Object.entries(chg).map(([k,q])=>{const [product_id,cor,size]=k.split("|");return {product_id,cor,size,qty:q};});
       try{ await api("/stock",{method:"PUT",body:{rows,reason:"ajuste manual"}}); rows.forEach(r=>S.stock[`${r.product_id}|${r.cor}|${r.size}`]=r.qty===""?null:+r.qty); Object.keys(chg).forEach(k=>delete chg[k]); toast(`${rows.length} linhas guardadas`); $("#sv").disabled=true; $("#sv").textContent="Guardar alterações"; draw(); }catch(e){toast(e.message);} };
+    $("#addp").onclick=()=>newProductModal(async p=>{ await boot(); $("#sq").value=p.name; f="all"; $$("[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f==="all")); draw(); const i=$("#sl input"); if(i) i.focus(); });
     $("#imp").onclick=async()=>{ const url=await askBox("Link CSV publicado da Google Sheet:", S.settings.sheet_csv||"https://docs.google.com/spreadsheets/d/e/2PACX-1vQaeK8QR0Hl9GQqk4Vd10bf8aZYNkBZ90YGSDx2cYAnVocdkwpX-2nOUqkZRA7weuCrnT7449mTXZwP/pub?gid=0&single=true&output=csv"); if(!url) return;
       if(!await confirmBox("Isto substitui o stock do sistema pelos números da Google Sheet. Continuar?")) return;
       try{ const r=await api("/stock/import",{method:"POST",body:{url}}); await boot(); toast(`Importadas ${r.n} linhas (${r.withQty} com quantidade)`); vStock(v);}catch(e){toast(e.message);} };
   }
   draw();
+}
+
+function newProductModal(after){
+  const cats=[...new Set(S.products.map(p=>p.cat))];
+  let cat=cats[0]||"", cores=["ouro","prata"];
+  const m=document.createElement("div"); m.className="mod";
+  const close=()=>m.remove();
+  m.innerHTML=`<div class="mbox"><div class="row" style="justify-content:space-between"><h2>Adicionar produto</h2><button class="qbtn" data-x aria-label="Fechar">${ic("x")}</button></div>
+    <label class="l">Nome</label><input class="f" id="np_n" placeholder="ex: Cuban 10mm" maxlength="60">
+    <label class="l">Categoria</label><div class="opts" id="np_c">${cats.map(c=>`<button class="opt ${c===cat?"on":""}" data-c="${esc(c)}">${esc(c)}</button>`).join("")}<button class="opt" data-c="">+ Nova</button></div>
+    <input class="f" id="np_cn" placeholder="Nome da nova categoria" maxlength="40" style="display:none;margin-top:8px">
+    <label class="l">Preço de venda (MT)</label><input class="f" id="np_p" inputmode="numeric" placeholder="ex: 1500">
+    <label class="l">Cores</label><div class="opts" id="np_m">${[["ouro","Dourado"],["prata","Prateado"]].map(([k,l])=>`<button class="opt on" data-m="${k}">${l}</button>`).join("")}</div>
+    <div class="small muted" style="margin-top:4px">Desliga as duas se o produto não tem cor.</div>
+    <label class="l">Tamanhos (opcional)</label><input class="f" id="np_s" placeholder="ex: 19cm, 21cm  ou  7, 8, 9">
+    <div class="small muted" style="margin-top:4px">Separa com vírgulas. Deixa vazio se não tem tamanhos.</div>
+    <button class="btn" id="np_sv" style="width:100%;margin-top:14px">Adicionar</button>
+    <div class="small muted" style="margin-top:8px">A seguir escreves as quantidades em stock. O produto aparece logo em Vender (sem foto).</div></div>`;
+  $$("[data-c]",m).forEach(b=>b.onclick=()=>{ cat=b.dataset.c; $$("[data-c]",m).forEach(x=>x.classList.toggle("on",x===b)); $("#np_cn",m).style.display=cat?"none":""; if(!cat) $("#np_cn",m).focus(); });
+  $$("[data-m]",m).forEach(b=>b.onclick=()=>{ b.classList.toggle("on"); cores=$$("[data-m]",m).filter(x=>x.classList.contains("on")).map(x=>x.dataset.m); });
+  $("#np_sv",m).onclick=async()=>{ const name=$("#np_n",m).value.trim(), c=cat||$("#np_cn",m).value.trim(), price=+$("#np_p",m).value.replace(/\D/g,"");
+    if(!name){ toast("Escreve o nome"); return; } if(!c){ toast("Escolhe ou escreve a categoria"); return; }
+    if(S.products.some(p=>norm(p.name)===norm(name)&&p.cat===c)&&!await confirmBox(`Já existe “${name}” em ${c}. Adicionar outro com o mesmo nome?`)) return;
+    const sizes=$("#np_s",m).value.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+    const b=$("#np_sv",m); b.disabled=true;
+    try{ const r=await api("/products",{method:"POST",body:{name,cat:c,price,cores,sizes}}); close(); toast("Produto adicionado"); after(r.product); }catch(e){ b.disabled=false; toast(e.message); } };
+  $("[data-x]",m).onclick=close; m.onclick=e=>{if(e.target===m)close();};
+  document.body.appendChild(m); $("#np_n",m).focus();
 }
 
 /* ----- relatório ----- */

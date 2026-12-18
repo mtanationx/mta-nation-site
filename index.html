@@ -691,6 +691,12 @@ const PING_DESC=650, PING_PEDRA=1050; // pingentes de pedra: preço fixo
   CATS.push({ id:"pingentes-solo", name:"Pingentes", groups:src.groups.map(g=>({ title:g.title, items:g.items.map(p=>({
     ...p, id:"pg-"+p.id, pic:p.id, price:p.price==null?null:g.title==="Pedra"?PING_PEDRA:p.price-PING_DESC, tag:"Só pingente",
     desc:"Só o pingente, sem fio. Junta-o a um dos nossos colares ou usa-o no teu."+(p.desc?"\n"+p.desc:"") })) })) });
+  // Pingentes vendidos só sem fio (não existem como colar)
+  const SO_PINGENTE=[
+    { id:"pg-micro-cruz-oval", name:"Micro Cruz Oval", price:850, isNew:true, imgs:2, desc:"" },
+  ];
+  CATS[CATS.length-1].groups[0].items.unshift(...SO_PINGENTE.map(p=>({ ...p, tag:"Só pingente",
+    desc:"Só o pingente, sem fio. Junta-o a um dos nossos colares ou usa-o no teu."+(p.desc?"\n"+p.desc:"") })));
 })();
 const HIDDEN_CATS=["conjuntos"];
 const MENU_EXTRA=CATS.filter(c=>c.id==="conjuntos"); MENU_EXTRA.forEach(c=>c.groups.forEach(g=>{g.items=g.items.filter(p=>p.imgs); g.items.forEach(p=>{p.price=null; delete p.save;})}));
@@ -743,6 +749,7 @@ const FIN = {
   "anel-touch-of-god":{ouro:2,prata:1},
   "colar-cruz":{ouro:1,prata:2},
   "colar-micro-cruz":{ouro:1,prata:2},
+  "pg-micro-cruz-oval":{ouro:1,prata:2},
   "colar-asa":{ouro:1,prata:3},
   "colar-medusa":{prata:1},
   "colar-davinci":{ouro:1,prata:2},

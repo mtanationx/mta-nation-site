@@ -1657,14 +1657,14 @@ function vStock(v){
     $$("[data-rmp]").forEach(b=>b.onclick=async()=>{ const p=S.products.find(x=>x.id===b.dataset.rmp); if(!p) return;
       if(!await confirmBox(`Remover o produto “${p.name}” do POS? O stock dele também é apagado. As vendas já feitas ficam no histórico.`,{ok:"Remover",danger:true})) return;
       try{ await api("/products/"+encodeURIComponent(p.id),{method:"DELETE"}); await boot(); toast("Produto removido"); draw(); }catch(e){toast(e.message);} });
-    $$("#sl input").forEach(i=>i.oninput=()=>{chg[i.dataset.k]=i.value.replace(/\D/g,""); i.classList.add("chg"); $("#sv").disabled=false; $("#sv").textContent=`Guardar ${Object.keys(chg).length} alterações`;});
+    $$("#sl input[data-k]").forEach(i=>i.oninput=()=>{chg[i.dataset.k]=i.value.replace(/\D/g,""); i.classList.add("chg"); $("#sv").disabled=false; $("#sv").textContent=`Guardar ${Object.keys(chg).length} alterações`;});
   };
   $("#sq").oninput=draw;
   $$("[data-f]").forEach(b=>b.onclick=()=>{f=b.dataset.f;$$("[data-f]").forEach(x=>x.classList.toggle("on",x===b));draw();});
   if(admin){
     $("#sv").onclick=async()=>{ const rows=Object.entries(chg).map(([k,q])=>{const [product_id,cor,size]=k.split("|");return {product_id,cor,size,qty:q};});
       try{ await api("/stock",{method:"PUT",body:{rows,reason:"ajuste manual"}}); rows.forEach(r=>S.stock[`${r.product_id}|${r.cor}|${r.size}`]=r.qty===""?null:+r.qty); Object.keys(chg).forEach(k=>delete chg[k]); toast(`${rows.length} linhas guardadas`); $("#sv").disabled=true; $("#sv").textContent="Guardar alterações"; draw(); }catch(e){toast(e.message);} };
-    $("#addp").onclick=()=>newProductModal(async p=>{ await boot(); $("#sq").value=p.name; f="all"; $$("[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f==="all")); draw(); const i=$("#sl input"); if(i) i.focus(); });
+    $("#addp").onclick=()=>newProductModal(async p=>{ await boot(); $("#sq").value=p.name; f="all"; $$("[data-f]").forEach(x=>x.classList.toggle("on",x.dataset.f==="all")); draw(); });
     $("#imp").onclick=async()=>{ const url=await askBox("Link CSV publicado da Google Sheet:", S.settings.sheet_csv||"https://docs.google.com/spreadsheets/d/e/2PACX-1vQaeK8QR0Hl9GQqk4Vd10bf8aZYNkBZ90YGSDx2cYAnVocdkwpX-2nOUqkZRA7weuCrnT7449mTXZwP/pub?gid=0&single=true&output=csv"); if(!url) return;
       if(!await confirmBox("Isto substitui o stock do sistema pelos números da Google Sheet. Continuar?")) return;
       try{ const r=await api("/stock/import",{method:"POST",body:{url}}); await boot(); toast(`Importadas ${r.n} linhas (${r.withQty} com quantidade)`); vStock(v);}catch(e){toast(e.message);} };
@@ -1688,17 +1688,30 @@ function newProductModal(after){
     <div class="small muted" style="margin-top:4px">De preferência a foto do produto sozinho em fundo branco.</div>
     <label class="l">Tamanhos (opcional)</label><input class="f" id="np_s" placeholder="ex: 19cm, 21cm  ou  7, 8, 9">
     <div class="small muted" style="margin-top:4px">Separa com vírgulas. Deixa vazio se não tem tamanhos.</div>
+    <label class="l">Quantidade em stock</label><div id="np_q"></div>
     <button class="btn" id="np_sv" style="width:100%;margin-top:14px">Adicionar</button>
-    <div class="small muted" style="margin-top:8px">A seguir escreves as quantidades em stock. O produto aparece logo em Vender.</div></div>`;
+    <div class="small muted" style="margin-top:8px">O produto aparece logo em Vender. Deixa vazio o que ainda não contaste.</div></div>`;
+  const npSizes=()=>[...new Set($("#np_s",m).value.split(/[,;]/).map(x=>x.trim().slice(0,12)).filter(Boolean))];
+  const qv={};
+  const drawQ=()=>{ $$("#np_q input",m).forEach(i=>qv[i.dataset.q]=i.value);
+    const cs=cores.length?cores:["-"], ss=npSizes().length?npSizes():["-"];
+    $("#np_q",m).innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">${cs.flatMap(c=>ss.map(z=>{ const k=c+"|"+z, lb=[c==="-"?"":COR[c],z==="-"?"":z].filter(Boolean).join(" · ")||"Quantidade";
+      return `<label class="small" style="display:block"><span class="muted">${esc(lb)}</span><input class="f" data-q="${esc(k)}" inputmode="numeric" placeholder="0" value="${esc(qv[k]||"")}" style="margin-top:4px;text-align:center"></label>`; })).join("")}</div>`;
+    $$("#np_q input",m).forEach(i=>i.oninput=()=>{ i.value=i.value.replace(/\D/g,""); qv[i.dataset.q]=i.value; }); };
+  $("#np_s",m).addEventListener("input",drawQ);
   $$("[data-c]",m).forEach(b=>b.onclick=()=>{ cat=b.dataset.c; $$("[data-c]",m).forEach(x=>x.classList.toggle("on",x===b)); $("#np_cn",m).style.display=cat?"none":""; if(!cat) $("#np_cn",m).focus(); });
   $("#np_ph",m).onchange=async e=>{ const fl=e.target.files[0]; if(!fl) return; try{ photo=await shrinkImage(fl,700,0.8); $("#np_pv",m).innerHTML=`<img src="${photo}" alt="" style="width:100%;height:100%;object-fit:cover">`; $("#np_pl",m).textContent="Trocar foto"; }catch(er){ toast(er.message); } };
-  $$("[data-m]",m).forEach(b=>b.onclick=()=>{ b.classList.toggle("on"); cores=$$("[data-m]",m).filter(x=>x.classList.contains("on")).map(x=>x.dataset.m); });
+  $$("[data-m]",m).forEach(b=>b.onclick=()=>{ b.classList.toggle("on"); cores=$$("[data-m]",m).filter(x=>x.classList.contains("on")).map(x=>x.dataset.m); drawQ(); });
+  drawQ();
   $("#np_sv",m).onclick=async()=>{ const name=$("#np_n",m).value.trim(), c=cat||$("#np_cn",m).value.trim(), price=+$("#np_p",m).value.replace(/\D/g,"");
     if(!name){ toast("Escreve o nome"); return; } if(!c){ toast("Escolhe ou escreve a categoria"); return; }
     if(S.products.some(p=>norm(p.name)===norm(name)&&p.cat===c)&&!await confirmBox(`Já existe “${name}” em ${c}. Adicionar outro com o mesmo nome?`)) return;
-    const sizes=$("#np_s",m).value.split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+    const sizes=npSizes();
     const b=$("#np_sv",m); b.disabled=true;
-    try{ const r=await api("/products",{method:"POST",body:{name,cat:c,price,cores,sizes,photo}}); close(); toast("Produto adicionado"); after(r.product); }catch(e){ b.disabled=false; toast(e.message); } };
+    try{ const r=await api("/products",{method:"POST",body:{name,cat:c,price,cores,sizes,photo}});
+      const rows=$$("#np_q input",m).filter(i=>i.value!=="").map(i=>{ const [cor,size]=i.dataset.q.split("|"); return {product_id:r.product.id,cor,size,qty:i.value}; });
+      if(rows.length){ try{ await api("/stock",{method:"PUT",body:{rows,reason:"produto novo"}}); }catch(e){ toast("Produto criado, mas o stock não foi guardado: "+e.message); } }
+      close(); toast("Produto adicionado"); after(r.product); }catch(e){ b.disabled=false; toast(e.message); } };
   $("[data-x]",m).onclick=close; m.onclick=e=>{if(e.target===m)close();};
   document.body.appendChild(m); $("#np_n",m).focus();
 }

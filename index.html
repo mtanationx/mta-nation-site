@@ -521,7 +521,7 @@ const CATS = [
   { id:"pingentes", name:"Colar com Pingente", groups:[
     { title:null, items:[
       { id:"colar-micro-onyx", name:"Micro Onyx", tag:"Novo", price:1500, isNew:true, imgs:1, onlyMats:["prata"], soloPrice:1050, desc:"" },
-      { id:"colar-micro-esmeralda", name:"Micro Esmeralda", tag:"Novo", price:1500, isNew:true, imgs:1, onlyMats:["prata"], soloPrice:1050, desc:"" },
+      { id:"colar-micro-esmeralda", name:"Micro Esmeralda", tag:"Novo", price:1500, isNew:true, imgs:1, onlyMats:["prata"], soloPrice:1050, soloPic:"pg-micro-esmeralda", soloImgs:2, soloAllMats:true, desc:"" },
       { id:"colar-micro-cruz-oval", name:"Micro Cruz Oval", tag:"Novo", price:1500, isNew:true, imgs:3, soloPic:"pg-micro-cruz-oval", soloImgs:2, desc:"" },
       { id:"colar-micro-cruz", name:"Micro Cruz", tag:"Novo", price:1500, isNew:true, imgs:2, desc:"" },
       { id:"colar-meia-lua", name:"Meia Lua", tag:"Novo", price:1500, isNew:true, imgs:1, desc:"" },
@@ -692,7 +692,7 @@ const MATS = [
 const PING_DESC=650, PING_PEDRA=1050; // pingentes de pedra: preço fixo
 (()=>{ const src=CATS.find(c=>c.id==="pingentes"); if(!src) return;
   CATS.push({ id:"pingentes-solo", name:"Pingentes", groups:src.groups.map(g=>({ title:g.title, items:g.items.map(p=>({
-    ...p, id:"pg-"+p.id, pic:p.soloPic||p.id, imgs:p.soloImgs||p.imgs, price:p.soloPrice!=null?p.soloPrice:p.price==null?null:g.title==="Pedra"?PING_PEDRA:p.price-PING_DESC, tag:"Só pingente",
+    ...p, ...(p.soloAllMats?{onlyMats:undefined}:{}), id:"pg-"+p.id, pic:p.soloPic||p.id, imgs:p.soloImgs||p.imgs, price:p.soloPrice!=null?p.soloPrice:p.price==null?null:g.title==="Pedra"?PING_PEDRA:p.price-PING_DESC, tag:"Só pingente",
     desc:"Só o pingente, sem fio. Junta-o a um dos nossos colares ou usa-o no teu."+(p.desc?"\n"+p.desc:"") })) })) });
   // Pingentes vendidos só sem fio (não existem como colar). Colar com fotos próprias do pingente: soloPic/soloImgs no colar.
   const SO_PINGENTE=[
@@ -753,6 +753,7 @@ const FIN = {
   "colar-micro-cruz":{ouro:1,prata:2},
   "colar-micro-cruz-oval":{ouro:1,prata:2},
   "colar-micro-esmeralda":{prata:1},
+  "pg-micro-esmeralda":{ouro:1,prata:2},
   "colar-micro-onyx":{prata:1},
   "pg-micro-cruz-oval":{ouro:1,prata:2},
   "colar-asa":{ouro:1,prata:3},
